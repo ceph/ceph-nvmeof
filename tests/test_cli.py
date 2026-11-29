@@ -218,6 +218,10 @@ class TestGet:
                 spdk_ver = None
         if not spdk_ver:
             spdk_ver = os.getenv("NVMEOF_SPDK_VERSION")
+        ceph_ver = gw.ceph_utils.fetch_ceph_version()
+        fsid = gw.ceph_utils.fetch_ceph_fsid()
+        init_time = gw.gateway_state.get_initialization_over_info()[1]
+        cur_time = f"{time.ctime(init_time)} ({int(init_time)})"
         gw_info = cli_test(["gw", "info"])
         assert gw_info is not None
         assert gw_info.cli_version == cli_ver
@@ -230,8 +234,17 @@ class TestGet:
         assert gw_info.max_namespaces_per_subsystem == 64
         assert gw_info.max_hosts == 6
         assert gw_info.max_hosts_per_subsystem == 4
+        assert gw_info.initialization_over_time
+        assert cur_time in gw_info.initialization_over_time
+        assert gw_info.ceph_version
+        assert ceph_ver == gw_info.ceph_version
+        assert gw_info.ceph_cluster_id
+        assert fsid == gw_info.ceph_cluster_id
         assert gw_info.status == 0
         assert gw_info.bool_status
+        caplog.clear()
+        cli(["--format", "json", "gw", "info"])
+        assert '"gateway_initialization_over": true' in caplog.text
 
     def test_get_gateway_stats(self, caplog, gateway):
         caplog.clear()
@@ -306,7 +319,7 @@ class TestCreate:
              "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ"
              "ZZZZZZZZZZZZZZZZZZZ",
              "--no-group-append"])
-        assert "is too long, maximal length is 223" in caplog.text
+        assert "is too long, maximal length is 222" in caplog.text
         caplog.clear()
         cli(["subsystem", "add", "--subsystem", "nqn.2014-08.org.nvmexpress:uuid:0",
              "--no-group-append"])
@@ -2345,6 +2358,13 @@ class TestDelete:
         assert "error: must use --force when setting host name to *" in caplog.text
         assert rc == 2
 
+    def test_delete_listener_wrong_subsys(self, caplog, gateway):
+        caplog.clear()
+        cli(["listener", "del", "--subsystem", "junk", "--host-name", host_name,
+             "--traddr", "4.4.4.4", "--trsvcid", "1234"])
+        assert "Failed to delete listener 4.4.4.4:1234 from junk: " \
+               "Subsystem junk not found" in caplog.text
+
     def test_delete_non_existing_listener(self, caplog, gateway):
         caplog.clear()
         cli(["listener", "del", "--subsystem", subsystem, "--host-name", host_name,
@@ -2763,12 +2783,28 @@ class TestSPDKLOg:
         assert 'SPDK log flag "virtio" is enabled' in caplog.text
         assert 'SPDK log flag "vmd" is enabled' in caplog.text
         caplog.clear()
+        cli(["spdk_log_level", "set", "--extra-log-flags", "io_cancel", "junk", "json_util"])
+        assert 'Failure setting SPDK log levels: Invalid log flag "junk"' in caplog.text
+        cli(["spdk_log_level", "get", "--all-log-flags"])
+        assert 'SPDK log flag "io_cancel" is disabled' in caplog.text
+        assert 'SPDK log flag "json_util" is disabled' in caplog.text
+        caplog.clear()
+        cli(["spdk_log_level", "set", "--extra-log-flags", "io_cancel", "json_util"])
+        assert "Set SPDK log levels and nvmf log flags: Successful" in caplog.text
+        caplog.clear()
         cli(["spdk_log_level", "disable", "--extra-log-flags", "virtio", "vmd"])
         assert "Disable SPDK log flags: Successful" in caplog.text
         caplog.clear()
         cli(["spdk_log_level", "get", "--all-log-flags"])
         assert 'SPDK log flag "virtio" is disabled' in caplog.text
         assert 'SPDK log flag "vmd" is disabled' in caplog.text
+        caplog.clear()
+        cli(["spdk_log_level", "disable", "--extra-log-flags", "io_cancel", "junk", "json_util"])
+        assert 'Failure disabling SPDK log flags: Invalid log flag "junk"' in caplog.text
+        caplog.clear()
+        cli(["spdk_log_level", "get", "--all-log-flags"])
+        assert 'SPDK log flag "io_cancel" is enabled' in caplog.text
+        assert 'SPDK log flag "json_util" is enabled' in caplog.text
         caplog.clear()
         rc = 0
         try:

@@ -961,7 +961,7 @@ class GatewayService(pb2_grpc.GatewayServicer):
         # tests environment where we skip main
         config.display_environment_info(self.logger)
         self.ceph_utils = ceph_utils
-        self.ceph_utils.fetch_and_display_ceph_version()
+        self.ceph_utils.display_ceph_version_and_fsid()
         self.config = config
         config.dump_config_file(self.logger)
         self.rpc_lock = rpc_lock
@@ -8337,6 +8337,11 @@ class GatewayService(pb2_grpc.GatewayServicer):
             self.logger.error(errmsg)
             return pb2.req_status(status=errno.EINVAL, error_message=errmsg)
 
+        if request.nqn not in self.subsys_serial:
+            errmsg = f"{delete_listener_error_prefix}: Subsystem {request.nqn} not found"
+            self.logger.error(errmsg)
+            return pb2.req_status(status=errno.ENOENT, error_message=errmsg)
+
         if GatewayUtils.is_discovery_nqn(request.nqn):
             errmsg = f"{delete_listener_error_prefix}: " \
                      f"Can't delete a listener from a discovery subsystem"
@@ -9064,9 +9069,15 @@ class GatewayService(pb2_grpc.GatewayServicer):
         self.logger.info(f"Received request to set SPDK logs: log_level: {log_level}, "
                          f"print_level: {print_level}, extra: {request.extra_log_flags}{peer_msg}")
 
+        nvmf_log_flags = []
         try:
-            nvmf_log_flags = [key for key in self.spdk_rpc_client.log_get_flags().keys()
-                              if key.startswith('nvmf')]
+            spdk_log_flags = self.spdk_rpc_client.log_get_flags().keys()
+            nvmf_log_flags = [key for key in spdk_log_flags if key.startswith('nvmf')]
+            for flag in request.extra_log_flags:
+                if flag not in spdk_log_flags:
+                    errmsg = f'Failure setting SPDK log levels: Invalid log flag "{flag}"'
+                    self.logger.error(errmsg)
+                    return pb2.req_status(status=errno.EINVAL, error_message=errmsg)
             nvmf_log_flags += request.extra_log_flags
             ret = [self.spdk_rpc_client.log_set_flag(
                 flag=flag) for flag in nvmf_log_flags]
@@ -9081,9 +9092,11 @@ class GatewayService(pb2_grpc.GatewayServicer):
         except Exception as ex:
             errmsg = "Failure setting SPDK log levels"
             self.logger.exception(errmsg)
-            errmsg = "{errmsg}:\n{ex}"
             for flag in nvmf_log_flags:
-                self.spdk_rpc_client.log_clear_flag(flag=flag)
+                try:
+                    self.spdk_rpc_client.log_clear_flag(flag=flag)
+                except Exception:
+                    self.logger.exception(f"Error while clearing log flag {flag}")
             resp = self.parse_json_exeption(ex)
             status = errno.EINVAL
             if resp:
@@ -9115,9 +9128,15 @@ class GatewayService(pb2_grpc.GatewayServicer):
         self.logger.info(f"Received request to disable SPDK logs, "
                          f"extra: {request.extra_log_flags}{peer_msg}")
 
+        nvmf_log_flags = []
         try:
-            nvmf_log_flags = [key for key in self.spdk_rpc_client.log_get_flags().keys()
-                              if key.startswith('nvmf')]
+            spdk_log_flags = self.spdk_rpc_client.log_get_flags().keys()
+            nvmf_log_flags = [key for key in spdk_log_flags if key.startswith('nvmf')]
+            for flag in request.extra_log_flags:
+                if flag not in spdk_log_flags:
+                    errmsg = f'Failure disabling SPDK log flags: Invalid log flag "{flag}"'
+                    self.logger.error(errmsg)
+                    return pb2.req_status(status=errno.EINVAL, error_message=errmsg)
             nvmf_log_flags += request.extra_log_flags
             ret = [self.spdk_rpc_client.log_clear_flag(flag=flag)
                    for flag in nvmf_log_flags]
@@ -9126,14 +9145,13 @@ class GatewayService(pb2_grpc.GatewayServicer):
                           self.spdk_rpc_client.log_set_print_level(level='INFO')]
             ret.extend(logs_level)
         except Exception as ex:
-            errmsg = "Failure in disable SPDK log flags"
+            errmsg = "Failure disabling SPDK log flags"
             self.logger.exception(errmsg)
-            errmsg = f"{errmsg}:\n{ex}"
             resp = self.parse_json_exeption(ex)
             status = errno.EINVAL
             if resp:
                 status = resp["code"]
-                errmsg = f"Failure in disable SPDK log flags: {resp['message']}"
+                errmsg = f"Failure disabling SPDK log flags: {resp['message']}"
             return pb2.req_status(status=status, error_message=errmsg)
 
         status = 0
@@ -9161,32 +9179,41 @@ class GatewayService(pb2_grpc.GatewayServicer):
             return None
         return (v1, v2, v3)
 
-    def get_gateway_info_safe(self, request, context):
+    def get_gateway_info(self, request, context=None):
         """Get gateway's info"""
 
-        assert self.rpc_lock.locked(), "RPC is unlocked when calling get_gateway_info_safe()"
         peer_msg = self.get_peer_message(context)
         self.logger.debug(f"Received request to get gateway's info{peer_msg}")
         gw_version_string = os.getenv("NVMEOF_VERSION")
-        if not self.spdk_version:
-            try:
-                ret = self.spdk_rpc_client.spdk_get_version()
-                if ret:
-                    self.spdk_version = ret["version"]
-            except Exception:
-                self.logger.exception("Error getting SPDK version")
-                pass
+        cli_version_string = request.cli_version
+        addr = self.config.get_with_default("gateway", "addr", "")
+        port = self.config.get_with_default("gateway", "port", "")
+        initialization_over_info = self.gateway_state.get_initialization_over_info()
+        init_over_str = ""
+        if initialization_over_info[0] and initialization_over_info[1]:
+            init_over_str = time.ctime(initialization_over_info[1])
+            init_over_str += f" ({int(initialization_over_info[1])})"
+        ceph_ver = self.ceph_utils.fetch_ceph_version()
+        ceph_fsid = self.fsid
+        if not ceph_fsid:
+            ceph_fsid = self.ceph_utils.fetch_ceph_fsid()
+        with self.rpc_lock:
+            if ceph_fsid and not self.fsid:
+                self.fsid = ceph_fsid
+            location = self.ceph_utils.get_gateway_location(self.gateway_pool,
+                                                            self.gateway_group,
+                                                            self.gateway_name)
+            if not self.spdk_version:
+                try:
+                    ret = self.spdk_rpc_client.spdk_get_version()
+                    if ret:
+                        self.spdk_version = ret["version"]
+                except Exception:
+                    self.logger.exception("Error getting SPDK version")
         if self.spdk_version:
             spdk_version_string = self.spdk_version
         else:
             spdk_version_string = os.getenv("NVMEOF_SPDK_VERSION")
-        cli_version_string = request.cli_version
-        addr = self.config.get_with_default("gateway", "addr", "")
-        port = self.config.get_with_default("gateway", "port", "")
-        initialization_over = self.gateway_state.is_initialization_over()
-        location = self.ceph_utils.get_gateway_location(self.gateway_pool,
-                                                        self.gateway_group,
-                                                        self.gateway_name)
         ret = pb2.gateway_info(cli_version=request.cli_version,
                                version=gw_version_string,
                                spdk_version=spdk_version_string,
@@ -9202,9 +9229,12 @@ class GatewayService(pb2_grpc.GatewayServicer):
                                max_namespaces_per_subsystem=self.max_namespaces_per_subsystem,
                                max_hosts_per_subsystem=self.max_hosts_per_subsystem,
                                max_hosts=self.max_hosts,
-                               gateway_initialization_over=initialization_over,
+                               gateway_initialization_over=initialization_over_info[0],
+                               initialization_over_time=init_over_str,
                                io_stats_enabled=self.io_stats_enabled,
                                location=location,
+                               ceph_version=ceph_ver,
+                               ceph_cluster_id=self.fsid,
                                status=0,
                                error_message="")
         cli_ver = self.parse_version(cli_version_string)
@@ -9233,11 +9263,6 @@ class GatewayService(pb2_grpc.GatewayServicer):
             log_func = self.logger.error
         log_func(f"Gateway's info:\n{ret}")
         return ret
-
-    def get_gateway_info(self, request, context=None):
-        """Get gateway's info"""
-
-        return self.execute_grpc_function(self.get_gateway_info_safe, request, context)
 
     def set_gateway_io_stats_mode_safe(self, request, context):
         """Set gateway's IO statistics mode"""

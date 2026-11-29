@@ -4,7 +4,7 @@ build-backend = "pdm.backend"
 
 [project]
 name = "ceph-nvmeof"
-version = "2.0.1"
+version = "2.0.2"
 description = "Service to provide Ceph storage over NVMe-oF protocol"
 readme = "README.md"
 requires-python = ">3.9.1"
@@ -28,7 +28,7 @@ dependencies = [
     "tabulate>=0.9.0",
     "pyyaml>=6.0.1",
     "prometheus_client ~= 0.19.0",
-    "netifaces ~= 0.11.0",
+    "pyroute2 ~= 0.9.6",
     "cryptography>=43.0.3",
     "PyKMIP @ git+https://github.com/ceph/PyKMIP.git",
     "setuptools<82.0.0",
