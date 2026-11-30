@@ -979,3 +979,70 @@ jobs:
         run: |
           make down
           make clean
+
+  # Builds the UBI 9 / CentOS Stream 9 images and runs the unsecured demo I/O
+  # path. The default build job stays on ubi10.
+  ubi9-sanity:
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    env:
+      BASE_DISTRO: ubi9
+      HUGEPAGES: 512
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Setup huge pages
+        run: make setup HUGEPAGES=$HUGEPAGES
+
+      # Same order as the default build job. The gateway image is
+      # FROM $CONTAINER_REGISTRY/spdk:$SPDK_VERSION, so the local SPDK
+      # image has to be tagged before that build starts.
+      - name: Build UBI 9 SPDK image
+        timeout-minutes: 180
+        run: make BASE_DISTRO=ubi9 build SVC="spdk" SPDK_TARGET_ARCH=x86-64-v2
+
+      - name: Build UBI 9 bdevperf image
+        run: make BASE_DISTRO=ubi9 build SVC="bdevperf" SPDK_TARGET_ARCH=x86-64-v2
+
+      - name: Build UBI 9 Ceph image
+        run: make BASE_DISTRO=ubi9 build SVC="ceph"
+
+      - name: Build UBI 9 gateway image
+        run: make BASE_DISTRO=ubi9 build SVC="nvmeof" SPDK_TARGET_ARCH=x86-64-v2
+
+      - name: Build UBI 9 CLI image
+        run: make BASE_DISTRO=ubi9 build SVC="nvmeof-cli" SPDK_TARGET_ARCH=x86-64-v2
+
+      - name: Start containers
+        timeout-minutes: 10
+        run: make BASE_DISTRO=ubi9 up
+
+      - name: Wait for the Gateway to be listening
+        timeout-minutes: 3
+        run: |
+          . .env
+          echo using gateway $NVMEOF_IP_ADDRESS port $NVMEOF_GW_PORT
+          until nc -z $NVMEOF_IP_ADDRESS $NVMEOF_GW_PORT; do
+            echo -n .
+            sleep ${{ env.WAIT_INTERVAL_SECS }}
+          done
+
+      - name: Create an unsecured subsystem
+        run: ./tests/ha/demo_test.sh test_unsecured
+
+      - name: Run unsecured bdevperf I/O
+        timeout-minutes: 30
+        run: ./tests/ha/demo_test.sh bdevperf_unsecured
+
+      - name: Display logs
+        if: success() || failure()
+        run: make logs OPTS=''
+
+      - name: Tear down
+        if: success() || failure()
+        run: |
+          make down
+          make clean
