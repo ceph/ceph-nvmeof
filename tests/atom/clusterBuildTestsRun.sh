@@ -86,10 +86,10 @@ sudo docker run \
     --container-runtime docker \
     --initiators=1 \
     --gw-group-num=1 \
-    --gw-num=2 \
+    --gw-num=3 \
     --gw-to-stop-num=1 \
-    --subsystem-num=2 \
-    --ns-num=4 \
+    --subsystem-num=4 \
+    --ns-num=16 \
     --subsystem-max-ns-num=2048 \
     --failover-num=2 \
     --failover-num-after-upgrade=2 \
