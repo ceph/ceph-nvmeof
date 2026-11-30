@@ -3,8 +3,70 @@ MAKEFLAGS += --no-builtin-rules --no-builtin-variables
 TARGET_ARCH := $(shell uname -m)
 .SUFFIXES:
 
-# Assign default CPU arch related parameters
+# Assign default CPU arch related parameters.
+# A BASE_DISTRO from the environment or the make command line wins over .env.
+_BASE_DISTRO_REQUEST := $(BASE_DISTRO)
 include .env
+ifneq ($(_BASE_DISTRO_REQUEST),)
+override BASE_DISTRO := $(_BASE_DISTRO_REQUEST)
+endif
+ifeq ($(BASE_DISTRO),)
+BASE_DISTRO := ubi10
+endif
+
+# ubi10 is Rocky Linux 10. ubi9 is CentOS Stream 9 for builds and UBI 9 for
+# the SPDK runtime and the CLI. The gateway follows the SPDK image and uses
+# that image's system Python (3.12 on ubi10, 3.9 on ubi9) so python3-rados loads.
+ifeq ($(BASE_DISTRO),ubi9)
+CEPH_SHAMAN_DISTRO := centos/9
+SPDK_BUILD_BASE_IMAGE := quay.io/centos/centos:stream9
+SPDK_RUNTIME_BASE_IMAGE := registry.access.redhat.com/ubi9/ubi:latest
+SPDK_RPM_EXPORT_BASE_IMAGE := registry.access.redhat.com/ubi9/ubi:latest
+NVMEOF_CLI_BASE_IMAGE := registry.access.redhat.com/ubi9/ubi:latest
+CEPH_BASE_IMAGE := quay.io/centos/centos:stream9-minimal
+ELREPO_RELEASE_RPM := https://www.elrepo.org/elrepo-release-9.el9.elrepo.noarch.rpm
+EPEL_RELEASE_RPM := https://dl.fedoraproject.org/pub/epel/epel-release-latest-9.noarch.rpm
+CEPH_CLUSTER_EPEL_REPO_URL := https://copr.fedorainfracloud.org/coprs/ceph/el9/repo/epel-9/ceph-el9-epel-9.repo
+PYTHON_MINOR := 9
+# PDM 2.27+ requires Python >= 3.10.
+PDM_VERSION := 2.26.9
+CENTOS_STREAM_REPOS_RPM := https://mirror.stream.centos.org/9-stream/BaseOS/x86_64/os/Packages/centos-stream-repos-9.0-38.el9.noarch.rpm
+CENTOS_GPG_KEYS_RPM := https://mirror.stream.centos.org/9-stream/BaseOS/x86_64/os/Packages/centos-gpg-keys-9.0-38.el9.noarch.rpm
+else ifeq ($(BASE_DISTRO),ubi10)
+CEPH_SHAMAN_DISTRO := rocky/10
+SPDK_BUILD_BASE_IMAGE := quay.io/rockylinux/rockylinux:10
+SPDK_RUNTIME_BASE_IMAGE := quay.io/rockylinux/rockylinux:10
+SPDK_RPM_EXPORT_BASE_IMAGE := registry.access.redhat.com/ubi10/ubi:latest
+NVMEOF_CLI_BASE_IMAGE := quay.io/rockylinux/rockylinux:10
+CEPH_BASE_IMAGE := quay.io/rockylinux/rockylinux:10-minimal
+ELREPO_RELEASE_RPM := https://www.elrepo.org/elrepo-release-10.el10.elrepo.noarch.rpm
+EPEL_RELEASE_RPM := https://dl.fedoraproject.org/pub/epel/epel-release-latest-10.noarch.rpm
+CEPH_CLUSTER_EPEL_REPO_URL :=
+PYTHON_MINOR := 12
+PDM_VERSION := 2.29.4
+CENTOS_STREAM_REPOS_RPM :=
+CENTOS_GPG_KEYS_RPM :=
+else
+$(error Unsupported BASE_DISTRO '$(BASE_DISTRO)'. Use ubi10 or ubi9)
+endif
+
+# Single definition of the distro-specific images and repos. Every recipe,
+# including Compose targets other than build, receives this set.
+export BASE_DISTRO
+export CEPH_SHAMAN_DISTRO
+export SPDK_BUILD_BASE_IMAGE
+export SPDK_RUNTIME_BASE_IMAGE
+export SPDK_RPM_EXPORT_BASE_IMAGE
+export NVMEOF_CLI_BASE_IMAGE
+export CEPH_BASE_IMAGE
+export ELREPO_RELEASE_RPM
+export EPEL_RELEASE_RPM
+export CEPH_CLUSTER_EPEL_REPO_URL
+export PYTHON_MINOR
+export PDM_VERSION
+export CENTOS_STREAM_REPOS_RPM
+export CENTOS_GPG_KEYS_RPM
+
 ifneq (, $(filter $(TARGET_ARCH), arm64 aarch64))
 ceph_repo_arch = arm64
 TARGET_PLATFORM = linux/arm64
@@ -92,6 +154,13 @@ ifneq ($(_do_ceph_lookup),)
 # Fetch shaman repo URL, the git SHA it corresponds to, and X.Y.Z version.
 # Output: <url> <sha> <version>
 CEPH_SHAMAN_FETCH := $(shell \
+	gh_api() { \
+		if [ -n "$${GITHUB_TOKEN:-}" ]; then \
+			curl -s -H "Authorization: Bearer $$GITHUB_TOKEN" "$$1"; \
+		else \
+			curl -s "$$1"; \
+		fi; \
+	}; \
 	for i in $$(seq 1 $(SHAMAN_FETCH_ATTEMPTS)); do \
 		ceph_commit_sha="$(CEPH_SHA)"; \
 		ceph_version=; \
@@ -102,7 +171,7 @@ CEPH_SHAMAN_FETCH := $(shell \
 		if [ "$$ceph_commit_sha" = "latest" ]; then \
 			idx=$$((i - 1)); \
 			search_json=$$(curl -s \
-				"https://shaman.ceph.com/api/search/?status=ready&project=ceph&ref=$(CEPH_BRANCH)&flavor=default&distros=rocky/10/$(ceph_repo_arch)"); \
+				"https://shaman.ceph.com/api/search/?status=ready&project=ceph&ref=$(CEPH_BRANCH)&flavor=default&distros=$(CEPH_SHAMAN_DISTRO)/$(ceph_repo_arch)"); \
 			rec=; \
 			if [ -n "$$search_json" ] && printf '%s' "$$search_json" | jq -e 'type == "array" and length > 0' >/dev/null 2>&1; then \
 				rec=$$(printf '%s' "$$search_json" | jq -c "sort_by(.modified) | reverse | .[$$idx] // empty"); \
@@ -120,12 +189,12 @@ CEPH_SHAMAN_FETCH := $(shell \
 			ceph_version=$$(printf '%s' "$$ceph_commit_sha" | sed 's/^[vV]//'); \
 			tag_name="v$$ceph_version"; \
 			>&2 echo "Attempt ($$i): Resolving release tag '$$tag_name' to git commit SHA..."; \
-			tag_response=$$(curl -s "https://api.github.com/repos/ceph/ceph/git/ref/tags/$$tag_name"); \
-			tag_sha=$$(echo "$$tag_response" | jq -r '.object.sha'); \
-			tag_type=$$(echo "$$tag_response" | jq -r '.object.type'); \
+			tag_response=$$(gh_api "https://api.github.com/repos/ceph/ceph/git/ref/tags/$$tag_name"); \
+			tag_sha=$$(printf '%s' "$$tag_response" | jq -r '.object.sha // empty'); \
+			tag_type=$$(printf '%s' "$$tag_response" | jq -r '.object.type // empty'); \
 			if [ "$$tag_type" = "tag" ]; then \
 				>&2 echo "Attempt ($$i): Dereferencing annotated tag..."; \
-				resolved_sha=$$(curl -s "https://api.github.com/repos/ceph/ceph/git/tags/$$tag_sha" | jq -r '.object.sha'); \
+				resolved_sha=$$(gh_api "https://api.github.com/repos/ceph/ceph/git/tags/$$tag_sha" | jq -r '.object.sha // empty'); \
 			elif [ "$$tag_type" = "commit" ]; then \
 				resolved_sha="$$tag_sha"; \
 			fi; \
@@ -134,6 +203,8 @@ CEPH_SHAMAN_FETCH := $(shell \
 				ceph_commit_sha="$$resolved_sha"; \
 			else \
 				>&2 echo "Attempt ($$i): Failed to resolve tag '$$tag_name' to a commit SHA"; \
+				tag_message=$$(printf '%s' "$$tag_response" | jq -r '.message // empty' 2>/dev/null || true); \
+				if [ -n "$$tag_message" ]; then >&2 echo "Attempt ($$i): $$tag_message"; fi; \
 				sleep 2; \
 				continue; \
 			fi; \
@@ -145,7 +216,7 @@ CEPH_SHAMAN_FETCH := $(shell \
 		fi; \
 		ceph_commit_sha=$$(printf '%s' "$$ceph_commit_sha" | tr 'A-F' 'a-f'); \
 		>&2 echo "Attempt ($$i): Fetching URL for arch=$(ceph_repo_arch), branch=$(CEPH_BRANCH), sha=$$ceph_commit_sha..."; \
-		repo_json=$$(curl -s "https://shaman.ceph.com/api/repos/ceph/$(CEPH_BRANCH)/$$ceph_commit_sha/rocky/10/"); \
+		repo_json=$$(curl -s "https://shaman.ceph.com/api/repos/ceph/$(CEPH_BRANCH)/$$ceph_commit_sha/$(CEPH_SHAMAN_DISTRO)/"); \
 		url=$$(echo "$$repo_json" | jq -r '[.[] | select(.status == "ready" and .archs[] == "$(ceph_repo_arch)")] | first | .url // empty'); \
 		if [ -n "$$url" ] && [ "$$url" != "null" ]; then \
 			if printf '%s' "$$url" | grep -q '[[:space:]]'; then \
@@ -197,8 +268,8 @@ up: check-ceph-version
 
 check-ceph-repo-url:
 	@test -n "$(CEPH_CLUSTER_CEPH_REPO_BASEURL)" && test "$(CEPH_CLUSTER_CEPH_REPO_BASEURL)" != "null" || \
-		(>&2 echo "Failure: No ready Ceph Shaman repo for arch=$(ceph_repo_arch), branch=$(CEPH_BRANCH), sha=$(CEPH_CLUSTER_CEPH_SHA) (CEPH_SHA=$(CEPH_SHA)) on rocky/10"; \
-		 >&2 echo "Shaman currently provides rocky/10 repos only for x86_64 in this branch/ref combination."; \
+		(>&2 echo "Failure: No ready Ceph Shaman repo for arch=$(ceph_repo_arch), branch=$(CEPH_BRANCH), sha=$(CEPH_CLUSTER_CEPH_SHA) (CEPH_SHA=$(CEPH_SHA)) on $(CEPH_SHAMAN_DISTRO) (BASE_DISTRO=$(BASE_DISTRO))"; \
+		 >&2 echo "Shaman has no ready $(CEPH_SHAMAN_DISTRO) repo for this arch/branch/ref."; \
 		 exit 1)
 	@printf '%s' "$(CEPH_CLUSTER_CEPH_SHA)" | grep -qE '^[0-9a-fA-F]{40}$$' || \
 		(>&2 echo "Failure: CEPH_CLUSTER_CEPH_SHA is not a 40-char commit SHA: '$(CEPH_CLUSTER_CEPH_SHA)'"; \
