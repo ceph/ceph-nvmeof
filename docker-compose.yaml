@@ -9,6 +9,14 @@ services:
       target: spdk
       platforms: [$TARGET_PLATFORM]
       args:
+        BASE_DISTRO:
+        SPDK_BUILD_BASE_IMAGE:
+        SPDK_RUNTIME_BASE_IMAGE:
+        SPDK_RPM_EXPORT_BASE_IMAGE:
+        ELREPO_RELEASE_RPM:
+        EPEL_RELEASE_RPM:
+        CENTOS_STREAM_REPOS_RPM:
+        CENTOS_GPG_KEYS_RPM:
         SPDK_VERSION:
         SPDK_CEPH_VERSION:
         SPDK_PKGDEP_ARGS:
@@ -59,6 +67,9 @@ services:
       dockerfile: Dockerfile.ceph
       platforms: [$TARGET_PLATFORM]
       args:
+        CEPH_BASE_IMAGE:
+        EPEL_RELEASE_RPM:
+        CEPH_CLUSTER_EPEL_REPO_URL:
         CEPH_CLUSTER_VERSION:
         CEPH_CLUSTER_CEPH_REPO_BASEURL:
       labels:
@@ -111,6 +122,9 @@ services:
       context: .
       platforms: [$TARGET_PLATFORM]
       args:
+        NVMEOF_CLI_BASE_IMAGE:
+        PYTHON_MINOR:
+        PDM_VERSION:
         NVMEOF_TARGET: gateway
         NVMEOF_SPDK_VERSION:
         NVMEOF_NAME:
@@ -241,6 +255,9 @@ services:
       context: .
       platforms: [$TARGET_PLATFORM]
       args:
+        NVMEOF_CLI_BASE_IMAGE:
+        PYTHON_MINOR:
+        PDM_VERSION:
         NVMEOF_TARGET: cli
         NVMEOF_NAME: $NVMEOF_CLI_NAME
         NVMEOF_SUMMARY: $NVMEOF_CLI_SUMMARY

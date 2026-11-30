@@ -1,11 +1,15 @@
 # syntax = docker/dockerfile:1.4
 # vim: syntax=dockerfile
-FROM quay.io/rockylinux/rockylinux:10-minimal AS build
+# Values are selected by BASE_DISTRO in the Makefile.
+ARG CEPH_BASE_IMAGE
+ARG EPEL_RELEASE_RPM
+FROM ${CEPH_BASE_IMAGE} AS build
 
 
 ARG CEPH_CLUSTER_VERSION
 ARG CEPH_CLUSTER_CEPH_REPO_BASEURL
-ARG CEPH_CLUSTER_EPEL_REPO_URL=""
+ARG CEPH_CLUSTER_EPEL_REPO_URL
+ARG EPEL_RELEASE_RPM
 
 ARG MICRODNF_OPTS="\
     --enablerepo crb \
@@ -70,7 +74,7 @@ EOF
 
 RUN cat /etc/yum.repos.d/ceph.repo
 
-RUN rpm -vih https://dl.fedoraproject.org/pub/epel/epel-release-latest-10.noarch.rpm
+RUN rpm -vih "$EPEL_RELEASE_RPM"
 # EPEL 10 is branched per RHEL minor. epel-release-latest-10 follows the newest
 # minor, which moves before Rocky rebuilds. Select this image's own minor so
 # packages such as python3-pyOpenSSL match the base image.
