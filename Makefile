@@ -20,9 +20,12 @@ endif
 ifeq ($(BASE_DISTRO),ubi9)
 CEPH_SHAMAN_DISTRO := centos/9
 SPDK_BUILD_BASE_IMAGE := quay.io/centos/centos:stream9
-SPDK_RUNTIME_BASE_IMAGE := registry.access.redhat.com/ubi9/ubi:latest
-SPDK_RPM_EXPORT_BASE_IMAGE := registry.access.redhat.com/ubi9/ubi:latest
-NVMEOF_CLI_BASE_IMAGE := registry.access.redhat.com/ubi9/ubi:latest
+# ubi9/ubi:latest ships openssl-fips-provider-so, which owns the same fips.so
+# as CentOS Stream's openssl-fips-provider. This is the pre-Rocky digest.
+UBI9_IMAGE := registry.access.redhat.com/ubi9/ubi@sha256:66233eebd72bb5baa25190d4f55e1dc3fff3a9b77186c1f91a0abdb274452072
+SPDK_RUNTIME_BASE_IMAGE := $(UBI9_IMAGE)
+SPDK_RPM_EXPORT_BASE_IMAGE := $(UBI9_IMAGE)
+NVMEOF_CLI_BASE_IMAGE := $(UBI9_IMAGE)
 CEPH_BASE_IMAGE := quay.io/centos/centos:stream9-minimal
 ELREPO_RELEASE_RPM := https://www.elrepo.org/elrepo-release-9.el9.elrepo.noarch.rpm
 EPEL_RELEASE_RPM := https://dl.fedoraproject.org/pub/epel/epel-release-latest-9.noarch.rpm
