@@ -290,7 +290,7 @@ jobs:
       matrix:
         test: ["qos_fio_run"]
     runs-on: ghRunner
-    timeout-minutes: 90  # 30 min of fio plus setup and teardown
+    timeout-minutes: 120
     env:
       HUGEPAGES: 512  # single spdk instance, with headroom
       CEPH_VERSION: ${{ needs.build-ceph.outputs.ceph_version }}
@@ -359,7 +359,9 @@ jobs:
         run: docker compose top || true
 
       - name: Run ${{ matrix.test }} test
-        timeout-minutes: 50
+        timeout-minutes: 70
+        env:
+          INITIATOR2_HOST: ${{ vars.QOS_INITIATOR2_HOST || 'root@cephnvme-vm34' }}
         run: |
           ./tests/gh_runner/${{ matrix.test }}.sh
 
