@@ -23,7 +23,8 @@ maintainers = []
 keywords = []
 classifiers = [] # https://pypi.org/classifiers/
 dependencies = [
-    "grpcio ~= 1.62.0",
+    "grpcio ~= 1.85.0; python_version >= '3.10'",
+    "grpcio ~= 1.62.0; python_version < '3.10'",
     "grpcio_tools ~= 1.62.0",
     "tabulate>=0.9.0",
     "pyyaml>=6.0.1",

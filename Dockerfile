@@ -134,12 +134,12 @@ ENV PDM_CHECK_UPDATE=0
 RUN \
     --mount=type=cache,target=/var/cache/dnf \
     --mount=type=cache,target=/var/lib/dnf \
-    dnf install -y python3-pip gcc gcc-c++ python3-devel libffi-devel git
+    dnf install -y python3-pip gcc gcc-c++ python3-devel libffi-devel git openssl-devel zlib-devel
 
 # Install setuptools with the distro pip. Pip 26 cannot remove the UBI 9 rpm copy.
 RUN \
     --mount=type=cache,target=/root/.cache/pip \
-    pip install -U pip "setuptools<82" wheel
+    pip install -U pip "setuptools<82" wheel cython
 
 RUN \
     --mount=type=cache,target=/root/.cache/pip \
@@ -152,10 +152,27 @@ RUN \
 #------------------------------------------------------------------------------
 FROM builder-base AS builder
 
+# Build grpcio from source against the container's system OpenSSL instead of
+# downloading the PyPI wheel with statically bundled BoringSSL.
+ENV GRPC_PYTHON_BUILD_SYSTEM_OPENSSL=1 \
+    GRPC_PYTHON_BUILD_SYSTEM_ZLIB=1 \
+    PDM_NO_BINARY=grpcio
+
 COPY pyproject.toml pdm.lock pdm.toml ./
+# Rocky Linux 10 defaults GCC 14 to -march=x86-64-v3 (__BMI2__), which trips
+# vendored Abseil's direct #include <bmi2intrin.h> in grpcio's sdist build.
 RUN \
     --mount=type=cache,target=/root/.cache/pdm \
+    if [ "$(uname -m)" = "x86_64" ]; then \
+        export CFLAGS="${CFLAGS:+${CFLAGS} }-mno-bmi2"; \
+        export CXXFLAGS="${CXXFLAGS:+${CXXFLAGS} }-mno-bmi2"; \
+    fi && \
+    GRPC_PYTHON_BUILD_EXT_COMPILER_JOBS="$(nproc)" \
     pdm "$PDM_INSTALL_CMD" $PDM_INSTALL_FLAGS
+
+# Verify grpcio linked system OpenSSL rather than bundled BoringSSL.
+RUN python3 -c "import grpc._cython.cygrpc as c; print(c.__file__)" | \
+    xargs ldd | grep -q "libssl\.so"
 
 COPY . .
 RUN pdm run protoc
