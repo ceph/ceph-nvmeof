@@ -7158,6 +7158,8 @@ class GatewayService(pb2_grpc.GatewayServicer):
 
         dhchap_key_for_omap = dhchap_key_to_use
         dhchap_ctrlr_key_for_omap = dhchap_ctrlr_key_to_use
+        if ctrlr_key_taken_from_subsystem:
+            dhchap_ctrlr_key_for_omap = None
         key_encrypted_for_omap = False
         ctrlr_key_encrypted_for_omap = False
         psk_for_omap = host_psk
