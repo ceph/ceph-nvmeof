@@ -2,7 +2,9 @@ import pytest
 import time
 import rados
 import threading
+from google.protobuf import json_format
 from control.state import LocalGatewayState, OmapGatewayState, GatewayStateHandler, GatewayState
+from control.proto import gateway_pb2 as pb2
 
 
 @pytest.fixture
@@ -208,3 +210,89 @@ def test_remove_namespace_keeps_other_namespaces(local_state):
     for nsid in ["10", "11"]:
         assert GatewayState.build_namespace_qos_key(subsystem, nsid) in state
         assert GatewayState.build_namespace_refresh_size_key(subsystem, nsid) in state
+
+
+class FakeOmapState:
+    """Returns a fixed OMAP state to GatewayStateHandler.update()."""
+
+    OMAP_VERSION_KEY = "omap_version"
+
+    def __init__(self, state, version, local_version):
+        self.ioctx = True
+        self.state = dict(state)
+        self.state[self.OMAP_VERSION_KEY] = str(version)
+        self.local_version = local_version
+
+    def get_state(self, allow_abort_on_error=True):
+        return dict(self.state)
+
+    def get_local_version(self):
+        return self.local_version
+
+    def set_local_version(self, version):
+        self.local_version = version
+
+
+def subsystem_entry(subsystem, **fields):
+    req = pb2.create_subsystem_req(subsystem_nqn=subsystem,
+                                   serial_number="Ceph00000000000001", **fields)
+    return json_format.MessageToJson(req, preserving_proto_field_name=True,
+                                     including_default_value_fields=True)
+
+
+@pytest.mark.parametrize("old_fields, new_fields, expected_calls", [
+    # group config network masks disabled and then a network mask added
+    ({"use_group_config_network_masks": True},
+     {"use_group_config_network_masks": False, "network_mask": ["10.0.0.0/24"]},
+     [("use-group", True, True, []),
+      ("net-add", False, False, [])]),
+    # DH-HMAC-CHAP key changed and a network mask replaced
+    ({"dhchap_key": "keyA", "network_mask": ["10.1.0.0/24"]},
+     {"dhchap_key": "keyB", "network_mask": ["10.0.0.0/24"]},
+     [("net-add", False, False, ["10.1.0.0/24"]),
+      ("net-del", False, False, ["10.1.0.0/24", "10.0.0.0/24"]),
+      ("key", True, False, ["10.0.0.0/24"])]),
+    # network mask deleted and then group config network masks enabled
+    ({"use_group_config_network_masks": False, "network_mask": ["10.1.0.0/24"]},
+     {"use_group_config_network_masks": True},
+     [("net-del", False, False, ["10.1.0.0/24"]),
+      ("use-group", True, False, [])]),
+])
+def test_update_subsystem_several_changes(config, local_state,
+                                          old_fields, new_fields, expected_calls):
+    """Confirms a peer applies several subsystem changes from one update without
+       deleting and re-creating the subsystem, and validates each against the
+       subsystem entry as it is after the previous one."""
+
+    subsystem = "nqn.2016-06.io.spdk:cnode1"
+    subsystem_key = GatewayState.build_subsystem_key(subsystem)
+    namespace_key = GatewayState.build_namespace_key(subsystem, 1)
+    kinds = {
+        GatewayState.SUBSYSTEM_PREFIX: "subsystem",
+        GatewayState.SUBSYSTEM_USE_GROUP_CONFIG_NETWORK_MASKS_PREFIX: "use-group",
+        GatewayState.SUBSYSTEM_NETWORK_ADD_PREFIX: "net-add",
+        GatewayState.SUBSYSTEM_NETWORK_DEL_PREFIX: "net-del",
+        GatewayState.SUBSYSTEM_KEY_PREFIX: "key",
+    }
+    calls = []
+
+    def _record_update(update, is_add_req, break_interval):
+        for key in update:
+            entry = json_format.Parse(local_state.get_state()[subsystem_key],
+                                      pb2.create_subsystem_req(),
+                                      ignore_unknown_fields=True)
+            kind = [kinds[p] for p in kinds if key.startswith(p)]
+            calls.append((kind[0] if kind else key, is_add_req,
+                          entry.use_group_config_network_masks,
+                          list(entry.network_mask)))
+
+    local_state.reset({subsystem_key: subsystem_entry(subsystem, **old_fields),
+                       namespace_key: "ns"})
+    omap = FakeOmapState({subsystem_key: subsystem_entry(subsystem, **new_fields),
+                          namespace_key: "ns"}, 2, 1)
+    state = GatewayStateHandler(config, local_state, omap, _record_update, None, "test")
+    assert state.update()
+
+    assert calls == expected_calls
+    assert omap.get_local_version() == 2
+    assert local_state.get_state() == omap.get_state()
