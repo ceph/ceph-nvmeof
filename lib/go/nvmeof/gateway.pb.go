@@ -5907,6 +5907,7 @@ type NamespaceCli struct {
 	EncryptionEntries            []*EncryptionEntry     `protobuf:"bytes,26,rep,name=encryption_entries,json=encryptionEntries,proto3" json:"encryption_entries,omitempty"`
 	Degraded                     *bool                  `protobuf:"varint,27,opt,name=degraded,proto3,oneof" json:"degraded,omitempty"`
 	Pinned                       *bool                  `protobuf:"varint,28,opt,name=pinned,proto3,oneof" json:"pinned,omitempty"`
+	IgnoreUnmapForEncrypted      *bool                  `protobuf:"varint,29,opt,name=ignore_unmap_for_encrypted,json=ignoreUnmapForEncrypted,proto3,oneof" json:"ignore_unmap_for_encrypted,omitempty"`
 	unknownFields                protoimpl.UnknownFields
 	sizeCache                    protoimpl.SizeCache
 }
@@ -6126,6 +6127,13 @@ func (x *NamespaceCli) GetDegraded() bool {
 func (x *NamespaceCli) GetPinned() bool {
 	if x != nil && x.Pinned != nil {
 		return *x.Pinned
+	}
+	return false
+}
+
+func (x *NamespaceCli) GetIgnoreUnmapForEncrypted() bool {
+	if x != nil && x.IgnoreUnmapForEncrypted != nil {
+		return *x.IgnoreUnmapForEncrypted
 	}
 	return false
 }
@@ -7612,8 +7620,7 @@ const file_gateway_proto_rawDesc = "" +
 	"\x06status\x18\x01 \x01(\x05R\x06status\x12#\n" +
 	"\rerror_message\x18\x02 \x01(\tR\ferrorMessage\x12#\n" +
 	"\rsubsystem_nqn\x18\x03 \x01(\tR\fsubsystemNqn\x12-\n" +
-	"\vconnections\x18\x04 \x03(\v2\v.connectionR\vconnections\"\xe7\n" +
-	"\n" +
+	"\vconnections\x18\x04 \x03(\v2\v.connectionR\vconnections\"\xc8\v\n" +
 	"\rnamespace_cli\x12\x12\n" +
 	"\x04nsid\x18\x01 \x01(\rR\x04nsid\x12\x1b\n" +
 	"\tbdev_name\x18\x02 \x01(\tR\bbdevName\x12$\n" +
@@ -7645,7 +7652,8 @@ const file_gateway_proto_rawDesc = "" +
 	"\x12encryption_entries\x18\x1a \x03(\v2\x11.encryption_entryR\x11encryptionEntries\x12\x1f\n" +
 	"\bdegraded\x18\x1b \x01(\bH\n" +
 	"R\bdegraded\x88\x01\x01\x12\x1b\n" +
-	"\x06pinned\x18\x1c \x01(\bH\vR\x06pinned\x88\x01\x01B\x13\n" +
+	"\x06pinned\x18\x1c \x01(\bH\vR\x06pinned\x88\x01\x01\x12@\n" +
+	"\x1aignore_unmap_for_encrypted\x18\x1d \x01(\bH\fR\x17ignoreUnmapForEncrypted\x88\x01\x01B\x13\n" +
 	"\x11_ns_subsystem_nqnB\x0e\n" +
 	"\f_trash_imageB\x16\n" +
 	"\x14_disable_auto_resizeB\f\n" +
@@ -7658,7 +7666,8 @@ const file_gateway_proto_rawDesc = "" +
 	"\t_locationB\x17\n" +
 	"\x15_rados_namespace_nameB\v\n" +
 	"\t_degradedB\t\n" +
-	"\a_pinnedJ\x04\b\x19\x10\x1aR\x14encryption_algorithm\"\xa3\x01\n" +
+	"\a_pinnedB\x1d\n" +
+	"\x1b_ignore_unmap_for_encryptedJ\x04\b\x19\x10\x1aR\x14encryption_algorithm\"\xa3\x01\n" +
 	"\x0fnamespaces_info\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\x05R\x06status\x12#\n" +
 	"\rerror_message\x18\x02 \x01(\tR\ferrorMessage\x12#\n" +
