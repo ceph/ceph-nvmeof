@@ -3370,6 +3370,8 @@ class GatewayClient:
                         encryption = "None"
                     if ns.degraded:
                         encryption = "Degraded"
+                    if ns.ignore_unmap_for_encrypted:
+                        encryption += "(Ignore unmap)"
                     ro_msg = "Read-Only" if ns.read_only else "Read-Write"
                     trash_msg = "\nTrash on delete" if ns.trash_image else ""
                     auto_resize_msg = "\nDisable auto resize" if ns.disable_auto_resize else ""
