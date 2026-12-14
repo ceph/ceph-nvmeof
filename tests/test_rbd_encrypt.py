@@ -30,6 +30,7 @@ image5 = "enc_test_image5"
 image6 = "enc_test_image6"
 image7 = "enc_test_image7"
 image8 = "enc_test_image8"
+image9 = "enc_test_image9"
 stacked_image = "stacked"
 cloned_image = "stacked_cl"
 cloned_image2 = "stacked_cl_cl"
@@ -294,7 +295,7 @@ def test_use_encryption_without_kmip_server_endpoint(caplog, two_gateways):
     key_id = add_key_to_kmip_server_endpoint(kmip_dir1, kmip_addr, kmip_port, "bla")
     caplog.clear()
     cli(["namespace", "add", "--subsystem", subsystem1, "--rbd-pool", pool,
-         "--rbd-data-pool", pool, "--rbd-image", image, "--size", "16MB",
+         "--rbd-image", image, "--size", "16MB",
          "--rbd-create-image", "--encryption-format", "luks1", "--key-id", key_id])
     assert f"Failure adding namespace to {subsystem1}: No KMIP server endpoints were added " \
            f"to the subsystem but encryption was requested" in caplog.text
@@ -492,7 +493,7 @@ def test_use_encryption_after_kmip_server_endpoint_deletion(caplog, two_gateways
     key_id = add_key_to_kmip_server_endpoint(kmip_dir1, kmip_addr, kmip_port, "bla")
     caplog.clear()
     cli(["namespace", "add", "--subsystem", subsystem1, "--rbd-pool", pool,
-         "--rbd-data-pool", pool, "--rbd-image", image, "--size", "16MB",
+         "--rbd-image", image, "--size", "16MB",
          "--rbd-create-image", "--encryption-format", "luks1", "--key-id", key_id])
     assert f"Failure adding namespace to {subsystem1}: No KMIP server endpoints were added " \
            f"to the subsystem but encryption was requested" in caplog.text
@@ -843,7 +844,7 @@ def test_wrong_encryption_format(caplog, two_gateways):
     rc = 0
     try:
         cli(["namespace", "add", "--subsystem", subsystem1, "--rbd-pool", pool,
-             "--rbd-data-pool", pool, "--rbd-image", image, "--size", "16MB",
+             "--rbd-image", image, "--size", "16MB",
              "--rbd-create-image", "--encryption-format", "JUNK", "--key-id", key_id])
     except SystemExit as sysex:
         rc = sysex.code
@@ -873,7 +874,7 @@ def test_encryption_algorithm_with_no_format(caplog, two_gateways):
     rc = 0
     try:
         cli(["namespace", "add", "--subsystem", subsystem1, "--rbd-pool", pool,
-             "--rbd-data-pool", pool, "--rbd-image", image, "--size", "16MB",
+             "--rbd-image", image, "--size", "16MB",
              "--rbd-create-image", "--encryption-algorithm", "AES256", "--key-id", key_id])
     except SystemExit as sysex:
         rc = sysex.code
@@ -904,7 +905,7 @@ def test_key_id_with_no_format(caplog, two_gateways):
     rc = 0
     try:
         cli(["namespace", "add", "--subsystem", subsystem1, "--rbd-pool", pool,
-             "--rbd-data-pool", pool, "--rbd-image", image, "--size", "16MB",
+             "--rbd-image", image, "--size", "16MB",
              "--rbd-create-image", "--key-id", key_id])
     except SystemExit as sysex:
         rc = sysex.code
@@ -934,7 +935,7 @@ def test_encryption_no_key_id(caplog, two_gateways):
     rc = 0
     try:
         cli(["namespace", "add", "--subsystem", subsystem1, "--rbd-pool", pool,
-             "--rbd-data-pool", pool, "--rbd-image", image, "--size", "16MB",
+             "--rbd-image", image, "--size", "16MB",
              "--rbd-create-image", "--encryption-format", "luks2"])
     except SystemExit as sysex:
         rc = sysex.code
@@ -965,8 +966,7 @@ def test_number_of_formats_and_key_ids_mismatch(caplog, two_gateways):
     rc = 0
     try:
         cli(["namespace", "add", "--subsystem", subsystem1, "--rbd-pool", pool,
-             "--rbd-data-pool", pool, "--rbd-image", image,
-             "--encryption-format", "luks2", "luks1", "--key-id", key_id])
+             "--rbd-image", image, "--encryption-format", "luks2", "luks1", "--key-id", key_id])
     except SystemExit as sysex:
         rc = sysex.code
         pass
@@ -977,7 +977,7 @@ def test_number_of_formats_and_key_ids_mismatch(caplog, two_gateways):
     rc = 0
     try:
         cli(["namespace", "add", "--subsystem", subsystem1, "--rbd-pool", pool,
-             "--rbd-data-pool", pool, "--rbd-image", image,
+             "--rbd-image", image,
              "--encryption-format", "luks2", "--key-id", key_id, key_id2])
     except SystemExit as sysex:
         rc = sysex.code
@@ -1021,7 +1021,7 @@ def test_multiple_formats_with_create(caplog, two_gateways):
     rc = 0
     try:
         cli(["namespace", "add", "--subsystem", subsystem1, "--rbd-pool", pool,
-             "--rbd-data-pool", pool, "--rbd-image", image, "--size", "16MB",
+             "--rbd-image", image, "--size", "16MB",
              "--rbd-create-image", "--encryption-format", "luks2", "luks1",
              "--key-id", key_id, key_id2])
     except SystemExit as sysex:
@@ -1051,7 +1051,7 @@ def test_create_with_encryption(caplog, two_gateways):
     key_id = add_key_to_kmip_server_endpoint(kmip_dir1, kmip_addr, kmip_port, "bla")
     caplog.clear()
     cli(["namespace", "add", "--subsystem", subsystem1, "--rbd-pool", pool,
-         "--rbd-data-pool", pool, "--rbd-image", image, "--size", "16MB",
+         "--rbd-image", image, "--size", "16MB",
          "--rbd-create-image", "--encryption-format", "luks1",
          "--key-id", key_id])
     wait_for_string(caplog, f"Adding namespace 1 to {subsystem1}: Successful", 5)
@@ -1129,7 +1129,7 @@ def test_encryption_algorithm_without_create(caplog, two_gateways):
     rc = 0
     try:
         cli(["namespace", "add", "--subsystem", subsystem1, "--rbd-pool", pool,
-             "--rbd-data-pool", pool, "--rbd-image", image,
+             "--rbd-image", image,
              "--encryption-format", "luks1", "--key-id", key_id,
              "--encryption-algorithm", "aes128"])
     except SystemExit as sysex:
@@ -1164,7 +1164,7 @@ def test_encryption_algorithm_update(caplog, two_gateways):
     portB = configB.config["gateway"]["port"]
     caplog.clear()
     cli(["namespace", "add", "--subsystem", subsystem1, "--rbd-pool", pool,
-         "--rbd-data-pool", pool, "--rbd-image", image5,
+         "--rbd-image", image5,
          "--rbd-create-image", "--size", "16MB",
          "--encryption-format", "luks1", "--key-id", key_id,
          "--encryption-algorithm", "aes128"])
@@ -1194,8 +1194,7 @@ def test_open_with_encryption(caplog, two_gateways):
     key_id = add_key_to_kmip_server_endpoint(kmip_dir1, kmip_addr, kmip_port, "bla")
     caplog.clear()
     cli(["namespace", "add", "--subsystem", subsystem1, "--rbd-pool", pool,
-         "--rbd-data-pool", pool, "--rbd-image", image,
-         "--encryption-format", "luks1", "--key-id", key_id])
+         "--rbd-image", image, "--encryption-format", "luks1", "--key-id", key_id])
     wait_for_string(caplog, f"Adding namespace 1 to {subsystem1}: Successful", 5)
     wait_for_string(caplog, f'encryption_entries: [(format: luks1, key id: {key_id})], '
                             f'encryption_algorithm: no_algorithm, context: <', 5)
@@ -1211,8 +1210,7 @@ def test_open_with_encryption_wrong_key_id(caplog, two_gateways):
     key_id = add_key_to_kmip_server_endpoint(kmip_dir1, kmip_addr, kmip_port, "wrong")
     caplog.clear()
     cli(["namespace", "add", "--subsystem", subsystem1, "--rbd-pool", pool,
-         "--rbd-data-pool", pool, "--rbd-image", image,
-         "--encryption-format", "luks1", "--key-id", key_id])
+         "--rbd-image", image, "--encryption-format", "luks1", "--key-id", key_id])
     assert f"Failure adding namespace to {subsystem1}: Wrong passphrase for RBD " \
            f"image {pool}/{image}" in caplog.text
 
@@ -1221,8 +1219,7 @@ def test_open_with_encryption_wrong_format(caplog, two_gateways):
     key_id = add_key_to_kmip_server_endpoint(kmip_dir1, kmip_addr, kmip_port, "bla")
     caplog.clear()
     cli(["namespace", "add", "--subsystem", subsystem1, "--rbd-pool", pool,
-         "--rbd-data-pool", pool, "--rbd-image", image,
-         "--encryption-format", "luks2", "--key-id", key_id])
+         "--rbd-image", image, "--encryption-format", "luks2", "--key-id", key_id])
     assert f"Failure adding namespace to {subsystem1}: RBD " \
            f"image {pool}/{image} is not formatted for encryption or " \
            f"is formatted using the wrong encryption format" in caplog.text
@@ -1232,16 +1229,14 @@ def test_open_with_encryption_plain_image(caplog, two_gateways):
     key_id = add_key_to_kmip_server_endpoint(kmip_dir1, kmip_addr, kmip_port, "bla")
     caplog.clear()
     cli(["namespace", "add", "--subsystem", subsystem1, "--rbd-pool", pool,
-         "--rbd-data-pool", pool, "--rbd-image", image6,
-         "--rbd-create-image", "--size", "16MB"])
+         "--rbd-image", image6, "--rbd-create-image", "--size", "16MB"])
     wait_for_string(caplog, f"Adding namespace 1 to {subsystem1}: Successful", 5)
     caplog.clear()
     cli(["namespace", "del", "--subsystem", subsystem1, "--nsid", "1"])
     assert f"Deleting namespace 1 from {subsystem1}: Successful" in caplog.text
     caplog.clear()
     cli(["namespace", "add", "--subsystem", subsystem1, "--rbd-pool", pool,
-         "--rbd-data-pool", pool, "--rbd-image", image6,
-         "--encryption-format", "luks1", "--key-id", key_id])
+         "--rbd-image", image6, "--encryption-format", "luks1", "--key-id", key_id])
     assert f"Failure adding namespace to {subsystem1}: RBD " \
            f"image {pool}/{image6} is not formatted for encryption or " \
            f"is formatted using the wrong encryption format" in caplog.text
@@ -1253,23 +1248,29 @@ def test_open_cloned_image_triple(caplog, two_gateways):
     key_id3 = add_key_to_kmip_server_endpoint(kmip_dir1, kmip_addr, kmip_port, "stam")
     caplog.clear()
     cli(["namespace", "add", "--subsystem", subsystem1, "--rbd-pool", pool,
-         "--rbd-data-pool", pool, "--rbd-image", cloned_image2,
-         "--encryption-format", "luks2", "luks1", "luks2",
+         "--rbd-image", cloned_image2, "--encryption-format", "luks1", "luks1", "luks2",
+         "--key-id", key_id3, key_id2, key_id])
+    assert f"Failure adding namespace to {subsystem1}: " \
+           f"RBD image {pool}/{cloned_image2} is not formatted for encryption or " \
+           f"is formatted using the wrong encryption format" in caplog.text
+    caplog.clear()
+    cli(["namespace", "add", "--subsystem", subsystem1, "--rbd-pool", pool,
+         "--rbd-image", cloned_image2, "--encryption-format", "luks2", "luks1", "luks1",
          "--key-id", key_id3, key_id2, key_id])
     wait_for_string(caplog, f"Adding namespace 1 to {subsystem1}: Successful", 5)
     wait_for_string(caplog, f'encryption_entries: [(format: luks2, key id: {key_id3}), '
                             f'(format: luks1, key id: {key_id2}), '
-                            f'(format: luks2, key id: {key_id})], '
+                            f'(format: luks1, key id: {key_id})], '
                             f'encryption_algorithm: no_algorithm, context: <', 5)
     wait_for_string(caplog, f'encryption_entries: [(format: luks2, key id: {key_id3}), '
                             f'(format: luks1, key id: {key_id2}), '
-                            f'(format: luks2, key id: {key_id})], '
+                            f'(format: luks1, key id: {key_id})], '
                             f'encryption_algorithm: no_algorithm, context: None', 60)
     caplog.clear()
     cli(["--format", "json", "namespace", "list", "--subsystem", subsystem1, "--nsid", "1"])
     assert f'"encryption_entries":[{{"format":"luks2","key_id":"{key_id3}"}},' \
            f'{{"format":"luks1","key_id":"{key_id2}"}},' \
-           f'{{"format":"luks2","key_id":"{key_id}"}}]' \
+           f'{{"format":"luks1","key_id":"{key_id}"}}]' \
            in caplog.text.replace(" ", "").replace("\n", "")
     assert '"encryption_algorithm"' not in caplog.text
     caplog.clear()
@@ -1283,20 +1284,19 @@ def test_open_cloned_image_double(caplog, two_gateways):
     key_id2 = add_key_to_kmip_server_endpoint(kmip_dir1, kmip_addr, kmip_port, "junk")
     caplog.clear()
     cli(["namespace", "add", "--subsystem", subsystem1, "--rbd-pool", pool,
-         "--rbd-data-pool", pool, "--rbd-image", cloned_image,
-         "--encryption-format", "luks1", "luks2",
+         "--rbd-image", cloned_image, "--encryption-format", "luks1", "luks1",
          "--key-id", key_id2, key_id])
     wait_for_string(caplog, f"Adding namespace 1 to {subsystem1}: Successful", 5)
     wait_for_string(caplog, f'encryption_entries: [(format: luks1, key id: {key_id2}), '
-                            f'(format: luks2, key id: {key_id})], '
+                            f'(format: luks1, key id: {key_id})], '
                             f'encryption_algorithm: no_algorithm, context: <', 5)
     wait_for_string(caplog, f'encryption_entries: [(format: luks1, key id: {key_id2}), '
-                            f'(format: luks2, key id: {key_id})], '
+                            f'(format: luks1, key id: {key_id})], '
                             f'encryption_algorithm: no_algorithm, context: None', 60)
     caplog.clear()
     cli(["--format", "json", "namespace", "list", "--subsystem", subsystem1, "--nsid", "1"])
     assert f'"encryption_entries":[{{"format":"luks1","key_id":"{key_id2}"}},' \
-           f'{{"format":"luks2","key_id":"{key_id}"}}]' \
+           f'{{"format":"luks1","key_id":"{key_id}"}}]' \
            in caplog.text.replace(" ", "").replace("\n", "")
     assert '"encryption_algorithm"' not in caplog.text
     caplog.clear()
@@ -1309,17 +1309,16 @@ def test_open_cloned_image_parent(caplog, two_gateways):
     key_id = add_key_to_kmip_server_endpoint(kmip_dir1, kmip_addr, kmip_port, "bla")
     caplog.clear()
     cli(["namespace", "add", "--subsystem", subsystem1, "--rbd-pool", pool,
-         "--rbd-data-pool", pool, "--rbd-image", stacked_image,
-         "--encryption-format", "luks2",
+         "--rbd-image", stacked_image, "--encryption-format", "luks1",
          "--key-id", key_id])
     wait_for_string(caplog, f"Adding namespace 1 to {subsystem1}: Successful", 5)
-    wait_for_string(caplog, f'encryption_entries: [(format: luks2, key id: {key_id})], '
+    wait_for_string(caplog, f'encryption_entries: [(format: luks1, key id: {key_id})], '
                             f'encryption_algorithm: no_algorithm, context: <', 5)
-    wait_for_string(caplog, f'encryption_entries: [(format: luks2, key id: {key_id})], '
+    wait_for_string(caplog, f'encryption_entries: [(format: luks1, key id: {key_id})], '
                             f'encryption_algorithm: no_algorithm, context: None', 60)
     caplog.clear()
     cli(["--format", "json", "namespace", "list", "--subsystem", subsystem1, "--nsid", "1"])
-    assert f'"encryption_entries":[{{"format":"luks2","key_id":"{key_id}"}}]' \
+    assert f'"encryption_entries":[{{"format":"luks1","key_id":"{key_id}"}}]' \
            in caplog.text.replace(" ", "").replace("\n", "")
     assert '"encryption_algorithm"' not in caplog.text
     caplog.clear()
@@ -1337,8 +1336,7 @@ def test_list_namespaces(caplog, two_gateways):
     portB = configB.config["gateway"]["port"]
     caplog.clear()
     cli(["namespace", "add", "--subsystem", subsystem1, "--rbd-pool", pool,
-         "--rbd-data-pool", pool, "--rbd-image", image,
-         "--encryption-format", "luks1", "--key-id", key_id])
+         "--rbd-image", image, "--encryption-format", "luks1", "--key-id", key_id])
     wait_for_string(caplog, f"Adding namespace 1 to {subsystem1}: Successful", 5)
     wait_for_string(caplog, f'encryption_entries: [(format: luks1, key id: {key_id})], '
                             f'encryption_algorithm: no_algorithm, context: <', 5)
@@ -1386,15 +1384,13 @@ def test_open_with_encryption_second_endpoint(caplog, two_gateways):
     time.sleep(20)
     caplog.clear()
     cli(["namespace", "add", "--subsystem", subsystem1, "--rbd-pool", pool,
-         "--rbd-data-pool", pool, "--rbd-image", image,
-         "--encryption-format", "luks1", "--key-id", key_id])
+         "--rbd-image", image, "--encryption-format", "luks1", "--key-id", key_id])
     assert f"Failed to get key {key_id} from {kmip_addr}:{kmip_port2}" in caplog.text
     assert f"Failure adding namespace to {subsystem1}: Can't fetch passphrase for id " \
            f"{key_id}" in caplog.text
     caplog.clear()
     cli(["namespace", "add", "--subsystem", subsystem1, "--rbd-pool", pool,
-         "--rbd-data-pool", pool, "--rbd-image", image,
-         "--encryption-format", "luks1", "--key-id", key_id2])
+         "--rbd-image", image, "--encryption-format", "luks1", "--key-id", key_id2])
     wait_for_string(caplog, f"Adding namespace 1 to {subsystem1}: Successful", 5)
     wait_for_string(caplog, f'encryption_entries: [(format: luks1, key id: {key_id2})], '
                             f'encryption_algorithm: no_algorithm, context: <', 5)
@@ -1440,14 +1436,12 @@ def test_open_with_encryption_second_server(caplog, two_gateways):
     time.sleep(20)
     caplog.clear()
     cli(["namespace", "add", "--subsystem", subsystem2, "--rbd-pool", pool,
-         "--rbd-data-pool", pool, "--rbd-image", image,
-         "--encryption-format", "luks1", "--key-id", key_id])
+         "--rbd-image", image, "--encryption-format", "luks1", "--key-id", key_id])
     assert f"Failure adding namespace to {subsystem2}: Wrong passphrase for RBD " \
            f"image {pool}/{image}" in caplog.text
     caplog.clear()
     cli(["namespace", "add", "--subsystem", subsystem2, "--rbd-pool", pool,
-         "--rbd-data-pool", pool, "--rbd-image", image,
-         "--encryption-format", "luks1", "--key-id", key_id2])
+         "--rbd-image", image, "--encryption-format", "luks1", "--key-id", key_id2])
     wait_for_string(caplog, f"Adding namespace 1 to {subsystem2}: Successful", 5)
     wait_for_string(caplog, f'encryption_entries: [(format: luks1, key id: {key_id2})], '
                             f'encryption_algorithm: no_algorithm, context: <', 5)
@@ -1472,8 +1466,7 @@ def test_delete_last_server_endpoint_no_encrypted_namespaces(caplog, two_gateway
            f"{kmip_server_name1} on subsystem {subsystem4}: Successful" in caplog.text
     caplog.clear()
     cli(["namespace", "add", "--subsystem", subsystem4, "--rbd-pool", pool,
-         "--rbd-data-pool", pool, "--rbd-image", image3, "--size", "16MB",
-         "--rbd-create-image"])
+         "--rbd-image", image3, "--size", "16MB", "--rbd-create-image"])
     assert f"Adding namespace 1 to {subsystem4}: Successful" in caplog.text
     endpoints = cli_test(["subsystem", "list_kmip_server_endpoints", "--subsystem", subsystem4])
     assert endpoints.status == 0
@@ -1520,8 +1513,7 @@ def test_delete_non_last_server_endpoint(caplog, two_gateways):
     key_id = add_key_to_kmip_server_endpoint(kmip_dir1, kmip_addr, kmip_port5, "blablabla")
     caplog.clear()
     cli(["namespace", "add", "--subsystem", subsystem5, "--rbd-pool", pool,
-         "--rbd-data-pool", pool, "--rbd-image", image4,
-         "--rbd-create-image", "--size", "16MB",
+         "--rbd-image", image4, "--rbd-create-image", "--size", "16MB",
          "--encryption-format", "luks1", "--key-id", key_id])
     assert f"Adding namespace 1 to {subsystem5}: Successful" in caplog.text
     assert f'encryption_entries: [(format: luks1, key id: {key_id})], encryption_algorithm: ' \
@@ -1639,9 +1631,8 @@ def test_wrong_key_id_no_verification(caplog, two_gateways):
     key_id = add_key_to_kmip_server_endpoint(kmip_dir1, kmip_addr, kmip_port, "bla")
     caplog.clear()
     cli(["namespace", "add", "--subsystem", subsystem6, "--rbd-pool", pool,
-         "--rbd-data-pool", pool, "--rbd-image", image7, "--size", "16MB",
-         "--rbd-create-image", "--encryption-format", "luks1",
-         "--key-id", key_id])
+         "--rbd-image", image7, "--size", "16MB", "--rbd-create-image",
+         "--encryption-format", "luks1", "--key-id", key_id])
     wait_for_string(caplog, f"Adding namespace 1 to {subsystem6}: Successful", 5)
     wait_for_string(caplog, f'encryption_entries: [(format: luks1, key id: {key_id})], '
                             f'encryption_algorithm: no_algorithm, context: <', 5)
@@ -1651,8 +1642,7 @@ def test_wrong_key_id_no_verification(caplog, two_gateways):
     wrong_key_id = add_key_to_kmip_server_endpoint(kmip_dir1, kmip_addr, kmip_port, "wrong")
     caplog.clear()
     cli(["namespace", "add", "--subsystem", subsystem6, "--rbd-pool", pool,
-         "--rbd-data-pool", pool, "--rbd-image", image7,
-         "--encryption-format", "luks1", "--key-id", wrong_key_id])
+         "--rbd-image", image7, "--encryption-format", "luks1", "--key-id", wrong_key_id])
     assert f"Failure adding namespace to {subsystem6}: Operation not permitted" in caplog.text
     assert f"Failure adding namespace to {subsystem6}: Wrong passphrase for RBD " \
            f"image {pool}/{image7}" not in caplog.text
@@ -1662,8 +1652,7 @@ def test_wrong_encryption_format_no_verification(caplog, two_gateways):
     key_id = add_key_to_kmip_server_endpoint(kmip_dir1, kmip_addr, kmip_port, "bla")
     caplog.clear()
     cli(["namespace", "add", "--subsystem", subsystem6, "--rbd-pool", pool,
-         "--rbd-data-pool", pool, "--rbd-image", image7,
-         "--encryption-format", "luks2", "--key-id", key_id])
+         "--rbd-image", image7, "--encryption-format", "luks2", "--key-id", key_id])
     assert f"Failure adding namespace to {subsystem6}: Operation not permitted" in caplog.text
     assert f"Failure adding namespace to {subsystem6}: RBD " \
            f"image {pool}/{image7} is not formatted for encryption or " \
@@ -1674,17 +1663,45 @@ def test_plain_image_no_verification(caplog, two_gateways):
     key_id = add_key_to_kmip_server_endpoint(kmip_dir1, kmip_addr, kmip_port, "bla")
     caplog.clear()
     cli(["namespace", "add", "--subsystem", subsystem6, "--rbd-pool", pool,
-         "--rbd-data-pool", pool, "--rbd-image", image8, "--size", "16MB",
-         "--rbd-create-image"])
+         "--rbd-image", image8, "--size", "16MB", "--rbd-create-image"])
     wait_for_string(caplog, f"Adding namespace 1 to {subsystem6}: Successful", 5)
     caplog.clear()
     cli(["namespace", "del", "--subsystem", subsystem6, "--nsid", "1"])
     assert f"Deleting namespace 1 from {subsystem6}: Successful" in caplog.text
     caplog.clear()
     cli(["namespace", "add", "--subsystem", subsystem6, "--rbd-pool", pool,
-         "--rbd-data-pool", pool, "--rbd-image", image8,
-         "--encryption-format", "luks1", "--key-id", key_id])
+         "--rbd-image", image8, "--encryption-format", "luks1", "--key-id", key_id])
     assert f"Failure adding namespace to {subsystem6}: Operation not permitted" in caplog.text
     assert f"Failure adding namespace to {subsystem6}: RBD " \
            f"image {pool}/{image8} is not formatted for encryption or " \
            f"is formatted using the wrong encryption format" not in caplog.text
+
+
+def test_use_none_encryption_format(caplog, two_gateways):
+    _, stub, _, _ = two_gateways
+    enc_entries = [pb2.encryption_entry(format=0)]
+    req = pb2.namespace_add_req(subsystem_nqn=subsystem6,
+                                rbd_pool_name=pool,
+                                rbd_image_name=image9,
+                                block_size=512,
+                                create_image=True,
+                                size=16777216,
+                                encryption_entries=enc_entries)
+    caplog.clear()
+    ret = stub.namespace_add(req)
+    assert ret.status == 0
+    assert "Received request to add namespace" in caplog.text
+    assert "subsystem_add_ns: 1" in caplog.text
+    assert "Encryption formats are all set to None, discarding encryption" in caplog.text
+    caplog.clear()
+    cli(["--format", "json", "namespace", "list", "--subsystem", subsystem6, "--nsid", "1"])
+    assert '"nsid": 1' in caplog.text
+    assert '"format": "none"' in caplog.text
+    assert '"key_id": ""' in caplog.text
+    assert '"encryption_algorithm"' not in caplog.text
+    caplog.clear()
+    cli(["namespace", "del", "--subsystem", subsystem6, "--nsid", "1"])
+    assert f"Deleting namespace 1 from {subsystem6}: Successful" in caplog.text
+    caplog.clear()
+    cli(["namespace", "add", "--subsystem", subsystem6, "--rbd-pool", pool, "--rbd-image", image9])
+    assert f"Adding namespace 1 to {subsystem6}: Successful" in caplog.text
