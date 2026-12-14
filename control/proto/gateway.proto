@@ -824,6 +824,7 @@ message namespace_cli {
 	repeated encryption_entry encryption_entries = 26;
 	optional bool degraded = 27;
 	optional bool pinned = 28;
+	optional bool ignore_unmap_for_encrypted = 29;
 }
 
 message namespaces_info {

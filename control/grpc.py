@@ -1066,6 +1066,8 @@ class GatewayService(pb2_grpc.GatewayServicer):
             "gateway", "fail_io_for_degraded_namespace", True)
         self.resize_degraded_namespace = self.config.getboolean_with_default(
             "gateway", "resize_degraded_namespace", True)
+        self.ignore_unmap_for_encrypted = self.config.getboolean_with_default(
+            "gateway", "ignore_unmap_for_encrypted", True)
 
         for i in range(self.max_ana_grps + 1):
             self.ana_grp_ns_load[i] = 0
@@ -1821,6 +1823,7 @@ class GatewayService(pb2_grpc.GatewayServicer):
                 f"Invalid encryption format {ent.format}"
             enc_format_list.append(rbd_format)
             passphrase_list.append(ent.key_id)
+        ignore_unmap = self.ignore_unmap_for_encrypted and (len(encryption_entries) > 0)
         try:
             cluster_name = self.cluster_allocator.get_cluster(anagrp)
             bdev_name = self.spdk_rpc_client.bdev_rbd_create(
@@ -1836,6 +1839,7 @@ class GatewayService(pb2_grpc.GatewayServicer):
                 size_delta=image_size_delta,
                 encryption_format=enc_format_list,
                 passphrase=passphrase_list,
+                ignore_unmap_for_encrypted=ignore_unmap
             )
             with self.shared_state_lock:
                 self.bdev_cluster[name] = cluster_name
@@ -3663,6 +3667,10 @@ class GatewayService(pb2_grpc.GatewayServicer):
                          f"Can\'t have an encryption algorithm without an encryption format"
                 self.logger.error(errmsg)
                 return pb2.nsid_status(status=errno.EINVAL, error_message=errmsg)
+            if decrypted_enc_entries:
+                none_format_msg = "Encryption formats are all set to None, discarding encryption"
+                self.logger.warning(none_format_msg)
+            decrypted_enc_entries = []
 
         if context:
             try:
@@ -4795,11 +4803,22 @@ class GatewayService(pb2_grpc.GatewayServicer):
                             one_ns.rbd_image_name = rbd_info["rbd_name"]
                             one_ns.rbd_pool_name = rbd_info["pool_name"]
                             one_ns.rados_namespace_name = rbd_info["namespace_name"]
+                            if "ignore_unmap_for_encrypted" in rbd_info:
+                                one_ns.ignore_unmap_for_encrypted = rbd_info[
+                                    "ignore_unmap_for_encrypted"]
                         except KeyError as err:
                             self.logger.warning(f"Key {err} is not found, will not list "
                                                 f"bdev's information")
                         except Exception:
                             self.logger.exception(f"{ns_bdev=} parse error")
+
+                        try:
+                            iotypes = ns_bdev["supported_io_types"]
+                            unmap_supported = iotypes["unmap"]
+                            unmapmsg = "" if unmap_supported else "not "
+                            self.logger.debug(f"Unmap {unmapmsg}supported for bdev {bdev_name}")
+                        except Exception:
+                            pass
 
                         if was_image_shrunk and one_ns.rbd_pool_name and one_ns.rbd_image_name:
                             shrunk_image_size = None
