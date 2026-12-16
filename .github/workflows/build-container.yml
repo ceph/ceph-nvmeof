@@ -1043,6 +1043,37 @@ jobs:
       - name: Build UBI 9 CLI image
         run: make BASE_DISTRO=ubi9 build SVC="nvmeof-cli" SPDK_TARGET_ARCH=x86-64-v2
 
+      - name: Save UBI 9 container images
+        if: success() || failure()
+        run: |
+          . .env
+          CEPH_VERSION=$(make -s ceph-version || true)
+          save_image() {
+            image="$1"
+            out="$2"
+            if docker image inspect "$image" >/dev/null 2>&1; then
+              docker save "$image" > "$out"
+            fi
+          }
+          save_image "$QUAY_SPDK:$SPDK_VERSION" spdk.tar
+          save_image bdevperf bdevperf.tar
+          save_image "$QUAY_CEPH:$CEPH_VERSION" ceph.tar
+          save_image "$QUAY_NVMEOF:$NVMEOF_VERSION" nvmeof.tar
+          save_image "$QUAY_NVMEOFCLI:$NVMEOF_VERSION" nvmeof-cli.tar
+
+      - name: Upload UBI 9 container images
+        if: success() || failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ubi9_container_images
+          if-no-files-found: ignore
+          path: |
+            spdk.tar
+            bdevperf.tar
+            ceph.tar
+            nvmeof.tar
+            nvmeof-cli.tar
+
       - name: Start containers
         timeout-minutes: 10
         run: make BASE_DISTRO=ubi9 up
