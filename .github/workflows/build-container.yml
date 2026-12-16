@@ -137,7 +137,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: ["cli", "cli_change_lb", "cli_change_keys", "cli_change_ns_visibility", "cli_change_ns_location", "cli_list_ns_locations", "cli_trash_rbd", "state", "multi_gateway", "server", "grpc", "omap_lock", "log_files", "nsid", "psk", "dhchap", "dhchap_ctrlr", "subsys_grp_name_append", "max_subsystems", "omap_no_read_lock", "omap_read_lock", "omap_read_lock_ignore_errors", "big_omap", "ns_limit", "cli_force_tls", "erasure_pool", "cli_ns_resize", "auto_listeners", "update_error", "discovery_bind", "cli_ns_hosts", "io_stats", "rbd_encrypt", "rados_namespace", "dsa", "degraded_ns", "pool_app", "group_config_netmask_multi_gateway", "sock_options", "nics", "cli_ns_qos"]
+        test: ["cli", "cli_change_lb", "cli_change_keys", "cli_change_ns_visibility", "cli_change_ns_location", "cli_list_ns_locations", "cli_trash_rbd", "state", "multi_gateway", "server", "grpc", "omap_lock", "log_files", "nsid", "psk", "dhchap", "dhchap_ctrlr", "subsys_grp_name_append", "max_subsystems", "omap_no_read_lock", "omap_read_lock", "omap_read_lock_ignore_errors", "big_omap", "ns_limit", "cli_force_tls", "erasure_pool", "cli_ns_resize", "auto_listeners", "update_error", "discovery_bind", "cli_ns_hosts", "io_stats", "rbd_encrypt", "unmap", "rados_namespace", "dsa", "degraded_ns", "pool_app", "group_config_netmask_multi_gateway", "sock_options", "nics", "cli_ns_qos"]
     runs-on: ubuntu-latest
     env:
       HUGEPAGES: 512  # for multi gateway test, approx 256 per gateway instance
@@ -288,15 +288,30 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: ["qos_fio_run"]
+        include:
+          - target: single_gw
+            name: single_gw
+            timeout: 60  # gateway, subsystem, namespace, listener, host, connection, top
+          - target: secure
+            name: secure
+            timeout: 40  # DH-HMAC-CHAP, PSK, KMIP endpoints
+          - target: multi_gw
+            name: multi_gw
+            timeout: 40  # ceph nvme-gw HA, load balancing groups
+          - target: single_gw/qos
+            name: qos_fio_run
+            timeout: 90  # 30 min of fio plus setup and teardown
     runs-on: ghRunner
-    timeout-minutes: 120
+    timeout-minutes: ${{ matrix.timeout }}
     env:
       HUGEPAGES: 512  # single spdk instance, with headroom
       CEPH_VERSION: ${{ needs.build-ceph.outputs.ceph_version }}
       CEPH_CLUSTER_VERSION: ${{ needs.build-ceph.outputs.ceph_version }}
       NVMEOF_CEPH_VERSION: ${{ needs.build-ceph.outputs.ceph_version }}
       SPDK_CEPH_VERSION: ${{ needs.build-ceph.outputs.ceph_version }}
+      # Have Bob explain each distinct failure as it happens. Set the repo
+      # variable BOB_ENABLED to 0 to turn it off without editing this file.
+      BOB_ENABLED: ${{ vars.BOB_ENABLED || '1' }}
     steps:
       - name: Reclaim workspace from previous runs
         run: |
@@ -321,6 +336,24 @@ jobs:
           nvme version
           fio --version
           uuidgen --version
+          # Optional: the suites fall back to the jq inside the ceph container,
+          # which works but costs an extra docker exec per JSON read.
+          jq --version || echo "no host jq, will use the one in the ceph container"
+
+      # built-in diagnose() patterns.
+      - name: Set up Node for Bob
+        if: env.BOB_ENABLED == '1'
+        continue-on-error: true
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Bob
+        if: env.BOB_ENABLED == '1'
+        continue-on-error: true
+        run: |
+          curl -fsSL https://bob.ibm.com/download/bobshell.sh | bash
+          bob --version || echo "bob did not install; analysis will be skipped"
 
       - name: Setup huge pages
         run: |
@@ -338,17 +371,16 @@ jobs:
           docker load < nvmeof-cli.tar
           docker load < ceph.tar
 
-      # This test runs against a single gateway, so start exactly one.
-      - name: Start ceph and one gateway
-        timeout-minutes: 5
-        run: |
-          docker compose version
-          ./tests/ha/start_up.sh 1
+      - name: Show compose version
+        run: docker compose version
 
-      - name: Wait for the gateway to be listening
-        timeout-minutes: 3
+      - name: Run ${{ matrix.target }}
+        env:
+          BOBSHELL_API_KEY: ${{ secrets.BOBSHELL_API_KEY }}
+          # qos_fio_run.sh recruits a second initiator when this is set.
+          INITIATOR2_HOST: ${{ vars.QOS_INITIATOR2_HOST || 'root@cephnvme-vm34' }}
         run: |
-          ./tests/ha/wait_gateways.sh 1
+          ./tests/gh_runner/run.sh ${{ matrix.target }}
 
       - name: List containers
         if: success() || failure()
@@ -358,13 +390,6 @@ jobs:
         if: success() || failure()
         run: docker compose top || true
 
-      - name: Run ${{ matrix.test }} test
-        timeout-minutes: 70
-        env:
-          INITIATOR2_HOST: ${{ vars.QOS_INITIATOR2_HOST || 'root@cephnvme-vm34' }}
-        run: |
-          ./tests/gh_runner/${{ matrix.test }}.sh
-
       - name: Copy ceph logs
         if: success() || failure()
         run: docker cp  ceph:/ceph/out /tmp/out || true
@@ -373,7 +398,7 @@ jobs:
         if: success() || failure()
         uses: actions/upload-artifact@v7
         with:
-          name: ceph_out_ghrunner_${{ matrix.test }}
+          name: ceph_out_ghrunner_${{ matrix.name }}
           path: /tmp/out/*.log
 
       - name: Display logs
