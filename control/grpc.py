@@ -5001,10 +5001,6 @@ class GatewayService(pb2_grpc.GatewayServicer):
             except Exception:
                 pass
         try:
-            self.gateway_state.remove_namespace_lb_group(nqn, str(nsid))
-        except Exception:
-            pass
-        try:
             self.gateway_state.remove_namespace(nqn, str(nsid))
         except Exception as ex:
             errmsg = f"Error persisting removing of namespace {nsid} from {nqn}"
