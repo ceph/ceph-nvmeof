@@ -2,7 +2,11 @@ import pytest
 import time
 import rados
 import threading
+from cryptography.fernet import Fernet
+from google.protobuf import json_format
+from control.utils import GatewayUtilsCrypto
 from control.state import LocalGatewayState, OmapGatewayState, GatewayStateHandler, GatewayState
+from control.proto import gateway_pb2 as pb2
 
 
 @pytest.fixture
@@ -208,3 +212,72 @@ def test_remove_namespace_keeps_other_namespaces(local_state):
     for nsid in ["10", "11"]:
         assert GatewayState.build_namespace_qos_key(subsystem, nsid) in state
         assert GatewayState.build_namespace_refresh_size_key(subsystem, nsid) in state
+
+
+class FakeOmapState:
+    """Returns a fixed OMAP state to GatewayStateHandler.update()."""
+
+    OMAP_VERSION_KEY = "omap_version"
+
+    def __init__(self, state, version, local_version):
+        self.ioctx = True
+        self.state = dict(state)
+        self.state[self.OMAP_VERSION_KEY] = str(version)
+        self.local_version = local_version
+
+    def get_state(self, allow_abort_on_error=True):
+        return dict(self.state)
+
+    def get_local_version(self):
+        return self.local_version
+
+    def set_local_version(self, version):
+        self.local_version = version
+
+
+@pytest.mark.parametrize("new_psk, expected_calls", [
+    ("NVMeTLSkey-1:01:YzrPElk4OYy1uUERriPwiiyEJE/+J5ckYpLB+5NHMsR2iBuT:", [("host-key", True)]),
+    ("NVMeTLSkey-1:01:vUrPe33Auz/sgAAcYctjI0oOOEFM5lheeLy7U+yTsD/LHm9q:",
+     [("connected-host", False), ("host", False), ("host", True)]),
+])
+def test_update_host_key_change_with_psk(config, local_state, new_psk, expected_calls):
+    """Confirms a peer changes the key of a host with a PSK without removing and
+       re-adding the host. The PSK is encrypted again when the key is changed, so
+       its OMAP value is different even though the PSK itself is the same."""
+
+    subsystem = "nqn.2016-06.io.spdk:cnode1"
+    host = "nqn.2016-06.io.spdk:host1"
+    host_key = GatewayState.build_host_key(subsystem, host)
+    crypto = GatewayUtilsCrypto(Fernet.generate_key())
+    kinds = {
+        GatewayState.HOST_PREFIX: "host",
+        GatewayState.HOST_KEY_PREFIX: "host-key",
+        GatewayState.CONNECTED_HOST_PREFIX: "connected-host",
+    }
+    calls = []
+
+    def _record_update(update, is_add_req, break_interval):
+        for key in update:
+            kind = [kinds[p] for p in kinds if key.startswith(p)]
+            calls.append((kind[0] if kind else key, is_add_req))
+
+    def _host_entry(psk, **fields):
+        req = pb2.add_host_req(subsystem_nqn=subsystem, host_nqn=host,
+                               psk=crypto.encrypt_text(psk), psk_encrypted=True, **fields)
+        return json_format.MessageToJson(req, preserving_proto_field_name=True,
+                                         including_default_value_fields=True)
+
+    old_psk = "NVMeTLSkey-1:01:YzrPElk4OYy1uUERriPwiiyEJE/+J5ckYpLB+5NHMsR2iBuT:"
+    new_key = "DHHC-1:00:MWPqcx1Ug1debg8fPIGpkqbQhLcYUt39k7UWirkblaKEH1kE:"
+    local_state.reset({host_key: _host_entry(old_psk)})
+    omap = FakeOmapState({host_key: _host_entry(new_psk,
+                                                dhchap_key=crypto.encrypt_text(new_key),
+                                                key_encrypted=True)},
+                         2, 1)
+    state = GatewayStateHandler(config, local_state, omap, _record_update, crypto, "test")
+
+    assert state.update()
+
+    assert calls == expected_calls
+    assert omap.get_local_version() == 2
+    assert local_state.get_state() == omap.get_state()
