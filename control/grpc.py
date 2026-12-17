@@ -5221,14 +5221,6 @@ class GatewayService(pb2_grpc.GatewayServicer):
                         except Exception:
                             self.logger.exception(f"{ns_bdev=} parse error")
 
-                        try:
-                            iotypes = ns_bdev["supported_io_types"]
-                            unmap_supported = iotypes["unmap"]
-                            unmapmsg = "" if unmap_supported else "not "
-                            self.logger.debug(f"Unmap {unmapmsg}supported for bdev {bdev_name}")
-                        except Exception:
-                            pass
-
                         if was_image_shrunk and one_ns.rbd_pool_name and one_ns.rbd_image_name:
                             shrunk_image_size = None
                             try:
