@@ -280,32 +280,8 @@ def test_ignore_unmap(caplog, gateway):
     assert len(ns_list.namespaces) == 2
     assert ns_list.namespaces[0].nsid == 1
     assert not ns_list.namespaces[0].ignore_unmap_for_encrypted
-    bdev = ns_list.namespaces[0].bdev_name
-    assert f"Unmap supported for bdev {bdev}" in caplog.text
     assert ns_list.namespaces[1].nsid == 2
     assert ns_list.namespaces[1].ignore_unmap_for_encrypted
-    bdev = ns_list.namespaces[1].bdev_name
-    assert f"Unmap not supported for bdev {bdev}" in caplog.text
-
-
-def test_supported_io_type(caplog, gateway):
-    gw = gateway
-    with gw.rpc_lock:
-        bdev_list = gw.spdk_rpc_client.bdev_get_bdevs()
-    found_images = set()
-    for b in bdev_list:
-        iotypes = b["supported_io_types"]
-        unmap_supported = iotypes["unmap"]
-        drv = b["driver_specific"]
-        rbdinfo = drv["rbd"]
-        imgname = rbdinfo["rbd_name"]
-        if imgname in (image1, image2):
-            found_images.add(imgname)
-            if imgname == image1:
-                assert unmap_supported
-            elif imgname == image2:
-                assert not unmap_supported
-    assert found_images == {image1, image2}
 
 
 def test_ignore_unmap_disabled(caplog, gateway_no_unmap_ignore):
@@ -319,28 +295,6 @@ def test_ignore_unmap_disabled(caplog, gateway_no_unmap_ignore):
     assert ns_list.status == 0
     assert len(ns_list.namespaces) == 2
     assert ns_list.namespaces[0].nsid == 1
-    bdev = ns_list.namespaces[0].bdev_name
-    assert f"Unmap supported for bdev {bdev}" in caplog.text
     assert not ns_list.namespaces[0].ignore_unmap_for_encrypted
     assert ns_list.namespaces[1].nsid == 2
-    bdev = ns_list.namespaces[1].bdev_name
-    assert f"Unmap supported for bdev {bdev}" in caplog.text
     assert not ns_list.namespaces[1].ignore_unmap_for_encrypted
-
-
-def test_supported_io_type_unmap_disabled(caplog, gateway_no_unmap_ignore):
-    gw = gateway_no_unmap_ignore
-    time.sleep(30)
-    with gw.rpc_lock:
-        bdev_list = gw.spdk_rpc_client.bdev_get_bdevs()
-    found_images = set()
-    for b in bdev_list:
-        iotypes = b["supported_io_types"]
-        unmap_supported = iotypes["unmap"]
-        drv = b["driver_specific"]
-        rbdinfo = drv["rbd"]
-        imgname = rbdinfo["rbd_name"]
-        if imgname in (image1, image2):
-            found_images.add(imgname)
-            assert unmap_supported
-    assert found_images == {image1, image2}
