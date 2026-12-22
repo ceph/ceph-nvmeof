@@ -19,10 +19,10 @@ jobs:
         working-directory: lib/go/nvmeof
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
         with:
           go-version-file: lib/go/nvmeof/go.mod
           cache-dependency-path: lib/go/nvmeof/go.sum

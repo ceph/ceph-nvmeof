@@ -53,10 +53,10 @@ jobs:
     permissions:
       id-token: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{env.REF}} 
-      - uses: pdm-project/setup-pdm@v4
+      - uses: pdm-project/setup-pdm@544d7237314ee09c256785bd360f6b30add38b37
         with:
           python-version: ${{env.DEFAULT_PYTHON}}
           version: ${{env.DEFAULT_PDM}}
