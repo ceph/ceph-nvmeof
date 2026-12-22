@@ -3,6 +3,8 @@
 # tests/gh_runner/run.sh -- entry point for the gh_runner suites.
 #
 # Usage:
+#     ./tests/gh_runner/run.sh ceph_nvme_cmd        # single_gw + secure + multi_gw
+#     ./tests/gh_runner/run.sh namespace_encryption # KMIP LUKS namespace (needs kmip images)
 #     ./tests/gh_runner/run.sh <shape>              # every suite of a shape
 #     ./tests/gh_runner/run.sh <shape>/<suite>      # one suite
 #     ./tests/gh_runner/run.sh <shape>/<suite>/NNN_name.sh   # one script
@@ -34,6 +36,7 @@ usage() {
     echo "usage: $0 <shape>[/<suite>[/<script>]] ..." >&2
     echo >&2
     echo "available targets:" >&2
+    echo "  ceph_nvme_cmd   (single_gw, then secure, then multi_gw)" >&2
     local shape suite
     for shape in "$HERE"/*/; do
         [ -f "$shape/shape.env" ] || continue
@@ -49,6 +52,30 @@ usage() {
 [ $# -ge 1 ] || usage
 
 cd "$ROOT" || die "cannot cd to $ROOT"
+
+# All ceph nvmeof / ceph nvme-gw command suites, each on the cluster it needs.
+# Tear down between shapes: they differ in gateway count, and secure leaves
+# authentication on. Copy ceph logs after each shape so CI still has them
+# when the next start_up replaces the containers.
+if [ "$#" -eq 1 ] && [ "$1" = "ceph_nvme_cmd" ]; then
+    overall=0
+    for shape in single_gw secure multi_gw; do
+        section "ceph_nvme_cmd: $shape"
+        if ! "$0" "$shape"; then
+            overall=1
+        fi
+        mkdir -p "/tmp/out/$shape"
+        docker cp "ceph:/ceph/out/." "/tmp/out/$shape/" || true
+        sudo nvme disconnect-all || true
+        docker compose down --volumes --remove-orphans || true
+    done
+    if [ "$overall" -eq 0 ]; then
+        echo "✅ ceph_nvme_cmd: all shapes passed"
+    else
+        echo "❌ ceph_nvme_cmd: one or more shapes failed"
+    fi
+    exit "$overall"
+fi
 
 # ---------------------------------------------------------------------------
 # Resolve the targets, and the shape they all belong to.
