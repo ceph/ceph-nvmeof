@@ -30,7 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           submodules: recursive
 
@@ -61,14 +61,14 @@ jobs:
           docker save $QUAY_SPDK:$SPDK_VERSION > spdk.tar
 
       - name: Upload bdevperf container image
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: container_images_bdevperf
           path: |
             bdevperf.tar
 
       - name: Upload nvmeof container images
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: container_images_nvmeof
           path: |
@@ -76,7 +76,7 @@ jobs:
             nvmeof-cli.tar
 
       - name: Upload spdk container image
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: container_image_spdk
           path: |
@@ -89,7 +89,7 @@ jobs:
       ceph_version: ${{ steps.ceph-version.outputs.ceph_version }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
       - name: Build container images - ceph
         run: make build SVC=ceph
@@ -103,7 +103,7 @@ jobs:
           docker save $QUAY_CEPH:$CEPH_VERSION > ceph.tar
 
       - name: Upload ceph container image
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: container_images_ceph
           path: |
@@ -114,7 +114,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
       - name: Build KMIP container images
         run: |
@@ -125,7 +125,7 @@ jobs:
           docker save kmip-server:latest > kmip-server.tar
           docker save kmip-cli:latest > kmip-cli.tar
       - name: Upload KMIP container images
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: kmip_images
           path: |
@@ -147,14 +147,14 @@ jobs:
       SPDK_CEPH_VERSION: ${{ needs.build-ceph.outputs.ceph_version }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
       - name: Setup huge pages
         run: |
           make setup HUGEPAGES=$HUGEPAGES
 
       - name: Download container images
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: container_images*
           merge-multiple: true
@@ -266,7 +266,7 @@ jobs:
 
       - name: Upload ceph logs
         if: success() || failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ceph_out_pytest_${{ matrix.test }}
           path: /tmp/out/*.log
@@ -320,7 +320,7 @@ jobs:
           fi
 
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
       - name: Clean up leftovers from previous runs
         run: |
@@ -344,7 +344,7 @@ jobs:
       - name: Set up Node for Bob
         if: env.BOB_ENABLED == '1'
         continue-on-error: true
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
 
@@ -360,7 +360,7 @@ jobs:
           make setup HUGEPAGES=$HUGEPAGES
 
       - name: Download container images
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: container_images*
           merge-multiple: true
@@ -396,7 +396,7 @@ jobs:
 
       - name: Upload ceph logs
         if: success() || failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ceph_out_ghrunner_${{ matrix.name }}
           path: /tmp/out/*.log
@@ -430,13 +430,13 @@ jobs:
       SPDK_CEPH_VERSION: ${{ needs.build-ceph.outputs.ceph_version }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
       - name: Setup huge-pages
         run: make setup HUGEPAGES=$HUGEPAGES
 
       - name: Download container images
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: container_images*
           merge-multiple: true
@@ -513,7 +513,7 @@ jobs:
 
       - name: Upload ceph logs
         if: success() || failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ceph_out_demo_${{ matrix.security_protocol }}
           path: /tmp/out/*.log
@@ -544,13 +544,13 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
       - name: Setup huge-pages
         run: make setup HUGEPAGES=$HUGEPAGES
 
       - name: Download container images
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: container_images*
           merge-multiple: true
@@ -716,13 +716,13 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
       - name: Setup huge-pages
         run: make setup HUGEPAGES=$HUGEPAGES
 
       - name: Download container images
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: container_images*
           merge-multiple: true
@@ -787,7 +787,7 @@ jobs:
 
       - name: Upload ceph logs
         if: success() || failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ceph_out_ha_${{ matrix.test }}
           path: /tmp/out/*.log
@@ -812,10 +812,10 @@ jobs:
       SPDK_CEPH_VERSION: ${{ needs.build-ceph.outputs.ceph_version }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         
       - name: Download container images
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: container_images*
           merge-multiple: true
@@ -836,7 +836,7 @@ jobs:
     runs-on: atomRunner
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
       - name: Container_images_nvmeof folder (tar files) download
         run: |
@@ -873,16 +873,16 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
       - name: Download container images (nvmeof)
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: container_images_nvmeof*
           merge-multiple: true
 
       - name: Download container image (spdk)
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: container_image_spdk
           merge-multiple: true
@@ -911,10 +911,10 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
       - name: Download container images
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: container_images_nvmeof*
           merge-multiple: true
@@ -949,7 +949,7 @@ jobs:
       SPDK_CEPH_VERSION: ${{ needs.build-ceph.outputs.ceph_version }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
       - name: setup
         run: make setup
@@ -1017,7 +1017,7 @@ jobs:
       HUGEPAGES: 512
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           submodules: recursive
 
@@ -1063,7 +1063,7 @@ jobs:
 
       - name: Upload UBI 9 container images
         if: success() || failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ubi9_container_images
           if-no-files-found: ignore
