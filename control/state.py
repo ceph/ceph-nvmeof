@@ -35,8 +35,7 @@ class GatewayState(ABC):
     NAMESPACE_PREFIX = "namespace" + OMAP_KEY_DELIMITER
     SUBSYSTEM_PREFIX = "subsystem" + OMAP_KEY_DELIMITER
     SUBSYSTEM_NETWORK_MASK = "network-mask-subsystem" + OMAP_KEY_DELIMITER
-    SUBSYSTEM_NETWORK_ADD_PREFIX = "net-add-subsystem" + OMAP_KEY_DELIMITER
-    SUBSYSTEM_NETWORK_DEL_PREFIX = "net-del-subsystem" + OMAP_KEY_DELIMITER
+    SUBSYSTEM_NETWORK_PREFIX = "net-subsystem" + OMAP_KEY_DELIMITER
     SUBSYSTEM_KEY_PREFIX = "key-subsystem" + OMAP_KEY_DELIMITER
     SUBSYSTEM_USE_GROUP_CONFIG_NETWORK_MASKS_PREFIX = \
         "use-group-config-network-masks-subsystem" + OMAP_KEY_DELIMITER
@@ -179,15 +178,8 @@ class GatewayState(ABC):
     def build_subsystem_network_mask_key(subsystem_nqn: str) -> str:
         return GatewayState.SUBSYSTEM_NETWORK_MASK + subsystem_nqn
 
-    def build_subsystem_network_add_key(subsystem_nqn: str, network: str) -> str:
-        key = GatewayState.SUBSYSTEM_NETWORK_ADD_PREFIX + GatewayState.OMAP_KEY_DELIMITER + \
-            subsystem_nqn + GatewayState.OMAP_KEY_DELIMITER
-        if network is not None:
-            key += network
-        return key
-
-    def build_subsystem_network_del_key(subsystem_nqn: str, network: str) -> str:
-        key = GatewayState.SUBSYSTEM_NETWORK_DEL_PREFIX + GatewayState.OMAP_KEY_DELIMITER + \
+    def build_subsystem_network_key(subsystem_nqn: str, network: str) -> str:
+        key = GatewayState.SUBSYSTEM_NETWORK_PREFIX + GatewayState.OMAP_KEY_DELIMITER + \
             subsystem_nqn + GatewayState.OMAP_KEY_DELIMITER
         if network is not None:
             key += network
@@ -596,6 +588,8 @@ class OmapLock:
             update_ok = False
             if self.omap_file_update_reloads > 0:
                 for j in range(self.omap_file_update_attempts):
+                    if not self.gateway_state.up_and_running:
+                        raise RuntimeError("Gateway is going down")
                     update_ok = self.gateway_state.update()
                     reload_count += 1
                     if update_ok:
@@ -1547,8 +1541,6 @@ class GatewayStateHandler:
         # If the lb group id field has changed we should use change_lb_group
         # request instead of re-adding the namespace
 
-        assert old_req != new_req, f"Something was wrong we shouldn't get identical " \
-                                   f"old and new values ({old_req})"
         if old_req.anagrpid == new_req.anagrpid:
             return None
 
@@ -1558,8 +1550,6 @@ class GatewayStateHandler:
         # If the visibility field has changed we can use change_visibility
         # request instead of re-adding the namespace
 
-        assert old_req != new_req, f"Something was wrong we shouldn't get identical " \
-                                   f"old and new values ({old_req})"
         if old_req.no_auto_visible == new_req.no_auto_visible:
             return None
 
@@ -1569,8 +1559,6 @@ class GatewayStateHandler:
         # If the location field has changed we can use change_location
         # request instead of re-adding the namespace
 
-        assert old_req != new_req, f"Something was wrong we shouldn't get identical " \
-                                   f"old and new values ({old_req})"
         if old_req.location == new_req.location:
             return (False, None)
 
@@ -1580,8 +1568,6 @@ class GatewayStateHandler:
         # If the RBD trash image flag has changed we can use set_rbd_trash_image
         # request instead of re-adding the namespace
 
-        assert old_req != new_req, f"Something was wrong we shouldn't get identical " \
-                                   f"old and new values ({old_req})"
         if old_req.trash_image == new_req.trash_image:
             return None
 
@@ -1591,61 +1577,60 @@ class GatewayStateHandler:
         # If the auto resize disabled flag has changed we can use set_auto_resize
         # request instead of re-adding the namespace
 
-        assert old_req != new_req, f"Something was wrong we shouldn't get identical " \
-                                   f"old and new values ({old_req})"
         if old_req.disable_auto_resize == new_req.disable_auto_resize:
             return None
 
         return new_req.disable_auto_resize
 
-    def host_only_key_changed(self, old_val, new_val):
-        # If only the dhchap key has changed we can use change_key request
-        # instead of re-adding the host
-        old_req = None
-        new_req = None
+    def _parse_host_req(self, val):
+        req = None
         try:
-            old_req = json_format.Parse(old_val, pb2.add_host_req(), ignore_unknown_fields=True)
+            req = json_format.Parse(val,
+                                    pb2.add_host_req(),
+                                    ignore_unknown_fields=True)
         except json_format.ParseError:
-            self.logger.exception(f"Got exception parsing {old_val}")
-            return (False, None, False)
-        try:
-            new_req = json_format.Parse(new_val, pb2.add_host_req(), ignore_unknown_fields=True)
-        except json_format.ParseError:
-            self.logger.exeption(f"Got exception parsing {new_val}")
-            return (False, None, False)
-        if not old_req or not new_req:
-            self.logger.debug(f"Failed to parse requests, old: {old_val} -> "
-                              f"{old_req}, new: {new_val} -> {new_req}")
-            return (False, None, False)
-        assert old_req != new_req, f"Something was wrong we shouldn't get identical " \
-                                   f"old and new values ({old_req})"
+            self.logger.exception(f"Got exception parsing {val}")
+
+        if req is None:
+            return req
+
         # Because of Json formatting of empty fields we might get a difference here,
         # so just use the same values for empty
-        old_req.dhchap_key = GatewayStateHandler._normalize_json_string(old_req.dhchap_key)
-        new_req.dhchap_key = GatewayStateHandler._normalize_json_string(new_req.dhchap_key)
-        old_req.dhchap_ctrlr_key = GatewayStateHandler._normalize_json_string(
-            old_req.dhchap_ctrlr_key)
-        new_req.dhchap_ctrlr_key = GatewayStateHandler._normalize_json_string(
-            new_req.dhchap_ctrlr_key)
-        old_req.key_encrypted = GatewayStateHandler._normalize_json_boolean(old_req.key_encrypted)
-        new_req.key_encrypted = GatewayStateHandler._normalize_json_boolean(new_req.key_encrypted)
-        old_req.ctrlr_key_encrypted = GatewayStateHandler._normalize_json_boolean(
-            old_req.ctrlr_key_encrypted)
-        new_req.ctrlr_key_encrypted = GatewayStateHandler._normalize_json_boolean(
-            new_req.ctrlr_key_encrypted)
-        old_req.psk = GatewayStateHandler._normalize_json_string(old_req.psk)
-        new_req.psk = GatewayStateHandler._normalize_json_string(new_req.psk)
-        old_req.psk_encrypted = GatewayStateHandler._normalize_json_boolean(old_req.psk_encrypted)
-        new_req.psk_encrypted = GatewayStateHandler._normalize_json_boolean(new_req.psk_encrypted)
+        req.subsystem_nqn = GatewayStateHandler._normalize_json_string(req.subsystem_nqn)
+        req.host_nqn = GatewayStateHandler._normalize_json_string(req.host_nqn)
+        req.psk = GatewayStateHandler._normalize_json_string(req.psk)
+        req.dhchap_key = GatewayStateHandler._normalize_json_string(req.dhchap_key)
+        req.dhchap_ctrlr_key = GatewayStateHandler._normalize_json_string(req.dhchap_ctrlr_key)
+        req.psk_encrypted = GatewayStateHandler._normalize_json_boolean(req.psk_encrypted)
+        req.key_encrypted = GatewayStateHandler._normalize_json_boolean(req.key_encrypted)
+        req.ctrlr_key_encrypted = \
+            GatewayStateHandler._normalize_json_boolean(req.ctrlr_key_encrypted)
+
+        return req
+
+    def host_need_to_be_re_added(self, old_req, new_req) -> bool:
+        # Ignore the changes we can deal with directly and see if there
+        # are more changes
+
+        old = copy.copy(old_req)
+        old.dhchap_key = new_req.dhchap_key
+        old.dhchap_ctrlr_key = new_req.dhchap_ctrlr_key
+        old.key_encrypted = new_req.key_encrypted
+        old.ctrlr_key_encrypted = new_req.ctrlr_key_encrypted
+        return old != new_req
+
+    def host_key_changed(self, old_req, new_req):
+        # If only the dhchap key has changed we can use change_key request
+        # instead of re-adding the host
+
         dhchap_key_changed = old_req.dhchap_key != new_req.dhchap_key
-        old_req.dhchap_key = new_req.dhchap_key
-        old_req.key_encrypted = new_req.key_encrypted
+        dhchap_key_changed |= old_req.key_encrypted != new_req.key_encrypted
         dhchap_ctrlr_key_changed = old_req.dhchap_ctrlr_key != new_req.dhchap_ctrlr_key
-        old_req.dhchap_ctrlr_key = new_req.dhchap_ctrlr_key
-        old_req.ctrlr_key_encrypted = new_req.ctrlr_key_encrypted
-        if old_req != new_req:
-            # Something besides the keys is different
+        dhchap_ctrlr_key_changed |= old_req.ctrlr_key_encrypted != new_req.ctrlr_key_encrypted
+
+        if not dhchap_key_changed and not dhchap_ctrlr_key_changed:
             return (False, None, False, None, False)
+
         if dhchap_key_changed:
             new_dhchap_key = new_req.dhchap_key
             new_key_encrypted = new_req.key_encrypted
@@ -1658,6 +1643,7 @@ class GatewayStateHandler:
         else:
             new_dhchap_ctrlr_key = GatewayUtilsCrypto.EXISTING_DHCHAP_KEY
             new_ctrlr_key_encrypted = False
+
         return (True, new_dhchap_key, new_key_encrypted,
                 new_dhchap_ctrlr_key, new_ctrlr_key_encrypted)
 
@@ -1669,110 +1655,63 @@ class GatewayStateHandler:
                                     ignore_unknown_fields=True)
         except json_format.ParseError:
             self.logger.exception(f"Got exception parsing {val}")
+
+        if req is None:
+            return req
+
+        req.subsystem_nqn = GatewayStateHandler._normalize_json_string(req.subsystem_nqn)
+        req.serial_number = GatewayStateHandler._normalize_json_string(req.serial_number)
+        req.max_namespaces = GatewayStateHandler._normalize_json_int(req.max_namespaces)
+        req.enable_ha = GatewayStateHandler._normalize_json_boolean(req.enable_ha)
+        req.no_group_append = GatewayStateHandler._normalize_json_boolean(req.no_group_append)
+        req.dhchap_key = GatewayStateHandler._normalize_json_string(req.dhchap_key)
+        req.key_encrypted = GatewayStateHandler._normalize_json_boolean(req.key_encrypted)
+        req.secure_listeners = GatewayStateHandler._normalize_json_boolean(req.secure_listeners)
+        req.port = GatewayStateHandler._normalize_json_int(req.port)
+        req.model_name = GatewayStateHandler._normalize_json_string(req.model_name)
+        req.use_group_config_network_masks = \
+            GatewayStateHandler._normalize_json_boolean(req.use_group_config_network_masks)
+
         return req
 
-    def subsystem_only_key_changed(self, old_val, new_val):
+    def subsystem_need_to_be_re_added(self, old_req, new_req) -> bool:
+        # Ignore the changes we can deal with directly and see if there
+        # are more changes
+
+        old = copy.copy(old_req)
+        old.dhchap_key = new_req.dhchap_key
+        old.key_encrypted = new_req.key_encrypted
+        old.use_group_config_network_masks = new_req.use_group_config_network_masks
+        old.network_mask[:] = new_req.network_mask
+        return old != new_req
+
+    def subsystem_key_changed(self, old_req, new_req):
         # If only the dhchap key field has changed we can use change_key
         # request instead of re-adding the subsystem
-        old_req = None
-        new_req = None
-        try:
-            old_req = json_format.Parse(old_val,
-                                        pb2.create_subsystem_req(),
-                                        ignore_unknown_fields=True)
-        except json_format.ParseError:
-            self.logger.exception(f"Got exception parsing {old_val}")
-            return (False, None, False)
-        try:
-            new_req = json_format.Parse(new_val,
-                                        pb2.create_subsystem_req(),
-                                        ignore_unknown_fields=True)
-        except json_format.ParseError:
-            self.logger.exeption(f"Got exception parsing {new_val}")
-            return (False, None, False)
-        if not old_req or not new_req:
-            self.logger.debug(f"Failed to parse requests, old: {old_val} -> {old_req}, "
-                              f"new: {new_val} -> {new_req}")
-            return (False, None, False)
-        assert old_req != new_req, f"Something was wrong we shouldn't get identical old " \
-                                   f"and new values ({old_req})"
-        # Because of Json formatting of empty fields we might get a difference here,
-        # so just use the same values for empty
-        old_req.dhchap_key = GatewayStateHandler._normalize_json_string(old_req.dhchap_key)
-        new_req.dhchap_key = GatewayStateHandler._normalize_json_string(new_req.dhchap_key)
-        old_req.key_encrypted = GatewayStateHandler._normalize_json_boolean(old_req.key_encrypted)
-        new_req.key_encrypted = GatewayStateHandler._normalize_json_boolean(new_req.key_encrypted)
-        old_req.dhchap_key = new_req.dhchap_key
-        old_req.key_encrypted = new_req.key_encrypted
-        if old_req != new_req:
-            # Something besides the keys is different
-            return (False, None, False)
-        return (True, new_req.dhchap_key, new_req.key_encrypted)
 
-    def subsystem_only_use_group_config_network_mask_changed(self, old_val, new_val):
+        if old_req.dhchap_key != new_req.dhchap_key:
+            return (True, new_req.dhchap_key, new_req.key_encrypted)
+        if old_req.key_encrypted != new_req.key_encrypted:
+            return (True, new_req.dhchap_key, new_req.key_encrypted)
+        return (False, None, False)
+
+    def subsystem_use_group_config_network_mask_changed(self, old_req, new_req):
         # If only the use_group_config_network_masks field has changed we can use
         # set_subsystem_use_group_config_network_masks request instead of re-adding
         # the subsystem
-        old_req = None
-        new_req = None
-        try:
-            old_req = json_format.Parse(old_val,
-                                        pb2.create_subsystem_req(),
-                                        ignore_unknown_fields=True)
-        except json_format.ParseError:
-            self.logger.exception(f"Got exception parsing {old_val}")
-            return (False, None)
-        try:
-            new_req = json_format.Parse(new_val,
-                                        pb2.create_subsystem_req(),
-                                        ignore_unknown_fields=True)
-        except json_format.ParseError:
-            self.logger.exception(f"Got exception parsing {new_val}")
-            return (False, None)
-        if not old_req or not new_req:
-            self.logger.debug(f"Failed to parse requests, old: {old_val} -> {old_req}, "
-                              f"new: {new_val} -> {new_req}")
-            return (False, None)
-        assert old_req != new_req, f"Something was wrong we shouldn't get identical old " \
-                                   f"and new values ({old_req})"
-        old_req.use_group_config_network_masks = new_req.use_group_config_network_masks
-        if old_req != new_req:
-            # Something besides the flag is different
-            return (False, None)
-        return (True, new_req.use_group_config_network_masks)
 
-    def subsystem_only_network_mask_changed(self, old_val, new_val):
+        if old_req.use_group_config_network_masks != new_req.use_group_config_network_masks:
+            return (True, new_req.use_group_config_network_masks)
+        return (False, None)
+
+    def subsystem_network_mask_changed(self, old_req, new_req):
         # If only the network_mask key field has changed we can use
         # add/del_subsystem_network request instead of re-adding the subsystem
-        old_req = None
-        new_req = None
-        try:
-            old_req = json_format.Parse(old_val,
-                                        pb2.create_subsystem_req(),
-                                        ignore_unknown_fields=True)
-        except json_format.ParseError:
-            self.logger.exception(f"Got exception parsing {old_val}")
-            return (False, None, None)
-        try:
-            new_req = json_format.Parse(new_val,
-                                        pb2.create_subsystem_req(),
-                                        ignore_unknown_fields=True)
-        except json_format.ParseError:
-            self.logger.exeption(f"Got exception parsing {new_val}")
-            return (False, None, None)
-        if not old_req or not new_req:
-            self.logger.debug(f"Failed to parse requests, old: {old_val} -> {old_req}, "
-                              f"new: {new_val} -> {new_req}")
-            return (False, None, None)
-        assert old_req != new_req, f"Something was wrong we shouldn't get identical old " \
-                                   f"and new values ({old_req})"
 
+        if old_req.network_mask == new_req.network_mask:
+            return (False, None, None)
         add = list(set(new_req.network_mask) - set(old_req.network_mask))
         delete = list(set(old_req.network_mask) - set(new_req.network_mask))
-        old_req.network_mask[:] = new_req.network_mask
-        if old_req != new_req:
-            # Something besides the network_mask is different
-            return (False, None, None)
         return (True, add, delete)
 
     def break_namespace_attribute_key(self, prefix: str, ns_key: str):
@@ -1859,6 +1798,10 @@ class GatewayStateHandler:
     def update(self) -> bool:
         """Checks for updated OMAP state and initiates local update."""
 
+        if not self.up_and_running:
+            self.logger.warning("The gateway is going down, quit update")
+            return False
+
         if self.update_is_active_lock.locked():
             self.logger.warning("An update is already running, ignore")
             return False
@@ -1876,9 +1819,8 @@ class GatewayStateHandler:
                 GatewayState.NAMESPACE_VISIBILITY_ON_PREFIX,
                 GatewayState.NAMESPACE_REFRESH_SIZE_PREFIX,
                 GatewayState.LISTENER_PREFIX,
+                GatewayState.SUBSYSTEM_USE_GROUP_CONFIG_NETWORK_MASKS_PREFIX,
                 GatewayState.SUBSYSTEM_NETWORK_MASK,
-                GatewayState.SUBSYSTEM_NETWORK_DEL_PREFIX,
-                GatewayState.SUBSYSTEM_NETWORK_ADD_PREFIX,
                 GatewayState.UPDATE_TRIGGER_PREFIX,
             ]
 
@@ -1924,7 +1866,6 @@ class GatewayStateHandler:
                     if not GatewayStateHandler.compare_state_values(local_state_dict[key],
                                                                     omap_state_dict[key])
                 }
-                grouped_changed = self._group_by_prefix(changed, prefix_list)
                 keep_connection = {
                     key: omap_state_dict[key]
                     for key in added_keys
@@ -1940,6 +1881,7 @@ class GatewayStateHandler:
                 only_host_key_changed = []
                 only_subsystem_key_changed = []
                 only_subsystem_network_changed = []
+                removed_subsystem_networks = {}
                 only_subsystem_use_group_config_network_mask_changed = []
                 auto_listener_add = []
                 for key in list(changed.keys()):
@@ -1951,10 +1893,9 @@ class GatewayStateHandler:
                         if new_req is None:
                             continue
                         if old_req == new_req:
+                            self.logger.warning(f"Got identical entries for key {key} in changed "
+                                                f"list, discard")
                             changed.pop(key, None)
-                            if GatewayState.NAMESPACE_PREFIX in grouped_changed:
-                                if key in grouped_changed[GatewayState.NAMESPACE_PREFIX]:
-                                    grouped_changed[GatewayState.NAMESPACE_PREFIX].pop(key, None)
                             continue
                         if self.namespace_need_to_be_re_added(old_req, new_req):
                             # a namespace field we don't know to handle has changed
@@ -1994,44 +1935,77 @@ class GatewayStateHandler:
                                               f"The new flag is {new_disable_auto_resize}")
                             ns_auto_resize_changed.append((key, new_disable_auto_resize))
                     elif key.startswith(GatewayState.HOST_PREFIX):
+                        old_req = self._parse_host_req(local_state_dict[key])
+                        if old_req is None:
+                            continue
+                        new_req = self._parse_host_req(omap_state_dict[key])
+                        if new_req is None:
+                            continue
+                        if old_req == new_req:
+                            self.logger.warning(f"Got identical entries for key {key} in changed "
+                                                f"list, discard")
+                            changed.pop(key, None)
+                            continue
+                        if self.host_need_to_be_re_added(old_req, new_req):
+                            # a host field we don't know to handle has changed
+                            # need to delete and re-add the host
+                            continue
                         (should_process,
                          new_dhchap_key,
                          new_key_encrypted,
                          new_ctrlr_dhchap_key,
-                         new_ctrlr_key_encrypted) = self.host_only_key_changed(
-                             local_state_dict[key],
-                             omap_state_dict[key])
+                         new_ctrlr_key_encrypted) = self.host_key_changed(
+                             old_req,
+                             new_req)
                         if should_process:
-                            self.logger.debug(f"Found {key} where only the key has changed. The "
+                            self.logger.debug(f"Found {key} where the key has changed. The "
                                               f"new DHCHAP key is {new_dhchap_key} and the new "
                                               f"DHCHAP controller key is {new_ctrlr_dhchap_key}")
                             only_host_key_changed.append((key, new_dhchap_key, new_key_encrypted,
                                                           new_ctrlr_dhchap_key,
                                                           new_ctrlr_key_encrypted))
                     elif key.startswith(GatewayState.SUBSYSTEM_PREFIX):
+                        old_req = self._parse_subsystem_req(local_state_dict[key])
+                        if old_req is None:
+                            continue
+                        new_req = self._parse_subsystem_req(omap_state_dict[key])
+                        if new_req is None:
+                            continue
+                        if old_req == new_req:
+                            self.logger.warning(f"Got identical entries for key {key} in changed "
+                                                f"list, discard")
+                            changed.pop(key, None)
+                            continue
+                        if self.subsystem_need_to_be_re_added(old_req, new_req):
+                            # a subsystem field we don't know to handle has changed
+                            # need to delete and re-add the subsystem
+                            continue
                         (should_process,
                          new_dhchap_key,
-                         new_key_encrypted) = self.subsystem_only_key_changed(
-                            local_state_dict[key],
-                            omap_state_dict[key])
+                         new_key_encrypted) = self.subsystem_key_changed(
+                            old_req,
+                            new_req)
                         if should_process:
-                            self.logger.debug(f"Found {key} where only the key has changed. The "
-                                              f"new DHCHAP key is {new_dhchap_key}")
+                            self.logger.debug(f"Found {key} where the key has changed. The "
+                                              f"new DHCHAP key is "
+                                              f"{new_dhchap_key if new_dhchap_key else '<none>'}")
                             only_subsystem_key_changed.append((key,
                                                                new_dhchap_key,
                                                                new_key_encrypted))
-                        (should_process, add_n, del_n) = self.subsystem_only_network_mask_changed(
-                            local_state_dict[key],
-                            omap_state_dict[key])
+                        (should_process, add_n, del_n) = self.subsystem_network_mask_changed(
+                            old_req,
+                            new_req)
                         if should_process:
-                            self.logger.debug(f"Found {key} where only the network has changed.")
+                            self.logger.debug(f"Found {key} where the network has changed, "
+                                              f"deleted networks are {del_n}, added networks "
+                                              f"are {add_n}.")
                             only_subsystem_network_changed.append((key, add_n, del_n))
                         (should_process,
-                         new_use_conf) = self.subsystem_only_use_group_config_network_mask_changed(
-                            local_state_dict[key],
-                            omap_state_dict[key])
+                         new_use_conf) = self.subsystem_use_group_config_network_mask_changed(
+                            old_req,
+                            new_req)
                         if should_process:
-                            self.logger.debug(f"Found {key} where only "
+                            self.logger.debug(f"Found {key} where "
                                               f"use_group_config_network_masks has changed. "
                                               f"The new value is {new_use_conf}")
                             only_subsystem_use_group_config_network_mask_changed.append(
@@ -2174,8 +2148,8 @@ class GatewayStateHandler:
                     subsys_nqn = None
                     host_nqn = None
                     try:
-                        changed.pop(host_key)
                         (subsys_nqn, host_nqn) = self.break_host_key(host_key)
+                        changed.pop(host_key, None)
                     except Exception:
                         self.logger.exception(f"Exception removing {host_key} from {changed}")
                     if host_nqn == "*":
@@ -2211,8 +2185,8 @@ class GatewayStateHandler:
                 for subsys_key, new_dhchap_key, new_key_encrypted in only_subsystem_key_changed:
                     subsys_nqn = None
                     try:
-                        changed.pop(subsys_key)
                         subsys_nqn = self.break_subsystem_key(subsys_key)
+                        changed.pop(subsys_key, None)
                     except Exception:
                         self.logger.exception(f"Exception removing {subsys_key} from {changed}")
                     if subsys_nqn:
@@ -2237,8 +2211,8 @@ class GatewayStateHandler:
                         only_subsystem_use_group_config_network_mask_changed:
                     subsys_nqn = None
                     try:
-                        changed.pop(subsys_key)
                         subsys_nqn = self.break_subsystem_key(subsys_key)
+                        changed.pop(subsys_key, None)
                     except Exception:
                         self.logger.exception(f"Exception removing {subsys_key} from {changed}")
                     if subsys_nqn:
@@ -2257,11 +2231,12 @@ class GatewayStateHandler:
                         except Exception:
                             self.logger.exception("Exception formatting subsystem default "
                                                   "network mask request")
+
                 for subsys_key, add_n, delete_n in only_subsystem_network_changed:
                     subsys_nqn = None
                     try:
-                        changed.pop(subsys_key)
                         subsys_nqn = self.break_subsystem_key(subsys_key)
+                        changed.pop(subsys_key, None)
                     except Exception:
                         self.logger.exception(f"Exception removing {subsys_key} from {changed}")
                     if subsys_nqn:
@@ -2269,23 +2244,23 @@ class GatewayStateHandler:
                             for network_subnet in add_n:
                                 req = pb2.add_subsystem_network_req(subsystem_nqn=subsys_nqn,
                                                                     network_mask=network_subnet)
-                                nadd_key = GatewayState.build_subsystem_network_add_key(
+                                nadd_key = GatewayState.build_subsystem_network_key(
                                     subsys_nqn, network_subnet)
                                 json_req = json_format.MessageToJson(
                                     req,
                                     preserving_proto_field_name=True,
                                     including_default_value_fields=True)
-                                changed[nadd_key] = json_req
+                                added[nadd_key] = json_req
                             for network_subnet in delete_n:
                                 req = pb2.del_subsystem_network_req(subsystem_nqn=subsys_nqn,
                                                                     network_mask=network_subnet)
-                                ndel_key = GatewayState.build_subsystem_network_del_key(
+                                ndel_key = GatewayState.build_subsystem_network_key(
                                     subsys_nqn, network_subnet)
                                 json_req = json_format.MessageToJson(
                                     req,
                                     preserving_proto_field_name=True,
                                     including_default_value_fields=True)
-                                changed[ndel_key] = json_req
+                                removed_subsystem_networks[ndel_key] = json_req
                         except Exception:
                             self.logger.exception("Exception formatting add/del subsystem "
                                                   "network request")
@@ -2295,30 +2270,18 @@ class GatewayStateHandler:
                     json_req = json_format.MessageToJson(subsystem_req)
                     added[autolistener_key] = json_req
 
-                if len(ns_lb_group_changed) > 0 or len(only_host_key_changed) > 0 or \
-                   len(only_subsystem_key_changed) > 0 or len(ns_visibility_changed) > 0 or \
-                   len(ns_location_changed) > 0 or len(ns_trash_image_changed) > 0 or \
-                   len(ns_auto_resize_changed) > 0 or len(auto_listener_add) > 0 or \
-                   len(only_subsystem_network_changed) > 0 or \
-                   len(only_subsystem_use_group_config_network_mask_changed) > 0:
-                    grouped_changed = self._group_by_prefix(changed, prefix_list)
-
-                    if len(only_subsystem_key_changed) > 0:
-                        prefix_list += [GatewayState.SUBSYSTEM_KEY_PREFIX]
-                    if len(only_subsystem_use_group_config_network_mask_changed) > 0:
-                        prefix_list += [
-                            GatewayState.SUBSYSTEM_USE_GROUP_CONFIG_NETWORK_MASKS_PREFIX]
-                    if len(ns_lb_group_changed) > 0:
-                        prefix_list += [GatewayState.NAMESPACE_LB_GROUP_PREFIX]
-                    if len(ns_location_changed) > 0:
-                        prefix_list += [GatewayState.NAMESPACE_LOCATION_PREFIX]
-                    if len(ns_trash_image_changed) > 0:
-                        prefix_list += [GatewayState.NAMESPACE_TRASH_IMAGE_PREFIX]
-                    if len(ns_auto_resize_changed) > 0:
-                        prefix_list += [GatewayState.NAMESPACE_AUTO_RESIZE_PREFIX]
-                    if len(only_host_key_changed) > 0:
-                        prefix_list += [GatewayState.HOST_KEY_PREFIX]
-                    grouped_added = self._group_by_prefix(added, prefix_list)
+                if len(only_subsystem_key_changed) > 0:
+                    prefix_list += [GatewayState.SUBSYSTEM_KEY_PREFIX]
+                if len(ns_lb_group_changed) > 0:
+                    prefix_list += [GatewayState.NAMESPACE_LB_GROUP_PREFIX]
+                if len(ns_location_changed) > 0:
+                    prefix_list += [GatewayState.NAMESPACE_LOCATION_PREFIX]
+                if len(ns_trash_image_changed) > 0:
+                    prefix_list += [GatewayState.NAMESPACE_TRASH_IMAGE_PREFIX]
+                if len(ns_auto_resize_changed) > 0:
+                    prefix_list += [GatewayState.NAMESPACE_AUTO_RESIZE_PREFIX]
+                if len(only_host_key_changed) > 0:
+                    prefix_list += [GatewayState.HOST_KEY_PREFIX]
 
                 # Find OMAP removals
                 removed_keys = local_state_keys - omap_state_keys
@@ -2326,6 +2289,7 @@ class GatewayStateHandler:
                            for key in removed_keys
                            if not key.startswith(GatewayState.CONNECTED_HOST_PREFIX)
                            }
+                removed.update(removed_subsystem_networks)
                 for key in list(keep_connection.keys()):
                     host_key = GatewayState.convert_connected_host_key_to_host_key(key)
                     if (host_key not in removed) and (host_key not in changed):
@@ -2364,18 +2328,29 @@ class GatewayStateHandler:
                         keep_connection[conn_key] = json_req
 
                 removed.update(keep_connection)
-                grouped_removed = self._group_by_prefix(removed, prefix_list)
 
                 # Handle OMAP removals and remove outdated changed components
-                grouped_removed.update(grouped_changed)
+                removed.update(changed)
+                assert GatewayState.SUBSYSTEM_NETWORK_PREFIX not in prefix_list, \
+                    "We should handle network masks separately"
+                grouped_removed = self._group_by_prefix(removed, prefix_list)
                 if grouped_removed:
                     prefix_list_copy = prefix_list.copy()
                     self._adjust_prefix_list_for_removal(prefix_list_copy)
                     self._update_call_rpc(grouped_removed, False, prefix_list_copy)
                 # Handle OMAP additions and add updated changed components
-                grouped_added.update(grouped_changed)
+                added.update(changed)
+                grouped_added = self._group_by_prefix(added, prefix_list)
                 if grouped_added:
                     self._update_call_rpc(grouped_added, True, prefix_list)
+
+                networs_prefix_list = [GatewayState.SUBSYSTEM_NETWORK_PREFIX]
+                grouped_added_networks = self._group_by_prefix(added, networs_prefix_list)
+                if grouped_added_networks:
+                    self._update_call_rpc(grouped_added_networks, True, networs_prefix_list)
+                grouped_removed_networks = self._group_by_prefix(removed, networs_prefix_list)
+                if grouped_removed_networks:
+                    self._update_call_rpc(grouped_removed_networks, False, networs_prefix_list)
 
                 # Update local state and version
                 self.local.reset(omap_state_dict)
