@@ -73,6 +73,34 @@ RUN rpm -vih https://dl.fedoraproject.org/pub/epel/epel-release-latest-9.noarch.
 RUN rpm --import 'https://download.ceph.com/keys/release.asc'
 RUN curl -O --output-dir /etc/yum.repos.d/ ${CEPH_CLUSTER_EPEL_REPO_URL:?}
 
+# Ceph EL9 packages are linked against thrift 0.15 and libarrow 9.0.0-15.
+# EPEL 9 now ships thrift0.25, which obsoletes thrift and rebuilt parquet-libs.
+# Works-Around: https://tracker.ceph.com/issues/84386
+RUN --mount=type=cache,target=/var/cache/microdnf <<EOF
+    set -eux
+    printf '\nexcludepkgs=thrift0.25*\n' >> /etc/dnf/dnf.conf
+    microdnf install -y $MICRODNF_OPTS \
+        brotli \
+        bzip2 \
+        lz4 \
+        re2 \
+        snappy \
+        libzstd \
+        boost-program-options \
+        openssl \
+        thrift
+    arch=$(uname -m)
+    base=https://kojipkgs.fedoraproject.org/packages/libarrow/9.0.0/15.el9
+    rpm -vih \
+        "${base}/${arch}/libarrow-9.0.0-15.el9.${arch}.rpm" \
+        "${base}/noarch/libarrow-doc-9.0.0-15.el9.noarch.rpm" \
+        "${base}/${arch}/parquet-libs-9.0.0-15.el9.${arch}.rpm"
+    for repo in /etc/yum.repos.d/epel.repo /etc/yum.repos.d/epel-next.repo; do
+        [ -f "$repo" ] || continue
+        sed -i '/^\[/a exclude=libarrow* parquet-libs* thrift0.25*' "$repo"
+    done
+EOF
+
 RUN --mount=type=cache,target=/var/cache/microdnf \
     microdnf install -y $MICRODNF_OPTS \
       $CEPH_PACKAGES \
