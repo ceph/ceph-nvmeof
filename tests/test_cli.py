@@ -1,3 +1,4 @@
+import errno
 import pytest
 from control.server import GatewayServer
 import socket
@@ -409,8 +410,19 @@ class TestCreate:
         assert "No subsystem with serial number JUNK" in caplog.text
         caplog.clear()
         cli(["subsystem", "list", "--subsystem", "JUNK"])
-        assert "Failure listing subsystems: Subsystem with NQN 'JUNK' not found" in caplog.text
-        assert '"nqn": "JUNK"' in caplog.text
+        assert 'Failure listing subsystems: No such subsystem "JUNK"' in caplog.text
+        caplog.clear()
+        ret = cli_test(["subsystem", "list", "--subsystem", "JUNK"])
+        assert ret is not None
+        assert ret.status == errno.ENOENT
+        assert "No such subsystem" in ret.error_message
+        caplog.clear()
+        # The discovery subsystem is never created by the gateway so it is not in the
+        # list of known subsystems, but it must still be forwarded to SPDK
+        ret = cli_test(["subsystem", "list", "--subsystem", discovery_nqn])
+        assert ret is not None
+        assert ret.status != errno.ENOENT
+        assert "No such subsystem" not in ret.error_message
         caplog.clear()
         subs_list = cli_test(["--format", "text", "subsystem", "list"])
         assert subs_list is not None
