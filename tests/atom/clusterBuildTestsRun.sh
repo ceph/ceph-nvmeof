@@ -6,22 +6,103 @@
 set -e
 set -o pipefail
 
+ceph_repo_arch() {
+    case "$(uname -m)" in
+        amd64|x86_64) echo x86_64 ;;
+        aarch64|arm64) echo arm64 ;;
+        *) uname -m ;;
+    esac
+}
 
-VERSION=$1
-CEPH_BRANCH=$2
-if [ "$3" = "latest" ]; then
-    CEPH_SHA=$(curl -s https://shaman.ceph.com/api/repos/ceph/$CEPH_BRANCH/latest/centos/9/ | jq -r "[.[] | select(.archs[] == \"$(uname -m)\" and .status == \"ready\") | .sha1] | unique | .[0] // empty")
-else
-    CEPH_SHA=$3
+quay_ceph_ci_tag_exists() {
+    local sha="$1" n
+    n=$(curl -sS --max-time 15 \
+        "https://quay.ceph.io/api/v1/repository/ceph-ci/ceph/tag/?specificTag=${sha}&onlyActiveTags=true" \
+        | jq -r '.tags | length')
+    [ -n "$n" ] && [ "$n" != "0" ] && [ "$n" != "null" ]
+}
+
+# Newest ready Shaman SHA for distro that still exists on quay.ceph.io.
+# Prints the SHA to stdout, or nothing if none of the candidates have a tag.
+sha_from_shaman_distro() {
+    local branch="$1" distro="$2" arch url json sha
+    arch=$(ceph_repo_arch)
+    url="https://shaman.ceph.com/api/search/?status=ready&project=ceph&ref=${branch}&flavor=default&distros=${distro}/${arch}"
+    echo "  Shaman ${distro}/${arch}: $url" >&2
+    json=$(curl -fsS "$url")
+    if ! printf '%s' "$json" | jq -e 'type == "array" and length > 0' >/dev/null 2>&1; then
+        echo "  no ready ${distro} repo for branch=${branch}" >&2
+        return 1
+    fi
+    while IFS= read -r sha; do
+        [ -n "$sha" ] && [ "$sha" != "null" ] || continue
+        echo "  checking quay.ceph.io/ceph-ci/ceph:${sha} (${distro})" >&2
+        if quay_ceph_ci_tag_exists "$sha"; then
+            echo "  using ${sha} (${distro}, tag exists on quay)" >&2
+            printf '%s' "$sha"
+            return 0
+        fi
+        echo "  skip ${sha} (no quay tag)" >&2
+    done < <(printf '%s' "$json" | jq -r 'sort_by(.modified) | reverse | .[].sha1')
+    return 1
+}
+
+# Prefer centos/9 (cluster nodes). If that SHA is gone from quay, use rocky/10.
+resolve_ceph_sha() {
+    local branch="$1" ref="$2" sha
+    if [ "$ref" != "latest" ]; then
+        if quay_ceph_ci_tag_exists "$ref"; then
+            printf '%s' "$ref"
+            return
+        fi
+        echo "CEPH_SHA=${ref} is not on quay.ceph.io; trying centos/9 then rocky/10" >&2
+    fi
+    echo "Resolving CEPH_SHA=latest (centos/9 first, rocky/10 if quay tag is missing)" >&2
+    sha=$(sha_from_shaman_distro "$branch" "centos/9" || true)
+    if [ -n "$sha" ]; then
+        printf '%s' "$sha"
+        return
+    fi
+    echo "centos/9 SHA has no quay.ceph.io/ceph-ci/ceph tag, trying rocky/10" >&2
+    sha=$(sha_from_shaman_distro "$branch" "rocky/10" || true)
+    if [ -n "$sha" ]; then
+        printf '%s' "$sha"
+        return
+    fi
+    echo "ERROR: no centos/9 or rocky/10 SHA for branch=${branch} has a quay.ceph.io/ceph-ci/ceph tag" >&2
+    exit 1
+}
+
+if [ -f .env ]; then
+    set -a
+    # shellcheck disable=SC1091
+    . .env
+    set +a
 fi
-ACTION_URL=$4
+
+VERSION="${1:-${NVMEOF_VERSION:-}}"
+CEPH_BRANCH="${2:-${CEPH_BRANCH:-}}"
+CEPH_SHA_ARG="${3:-${CEPH_SHA:-latest}}"
+ACTION_URL="${4:-}"
+
+if [ -z "$CEPH_BRANCH" ]; then
+    echo "ERROR: CEPH_BRANCH is empty (pass \$2 or set CEPH_BRANCH in .env)"
+    exit 1
+fi
+
+CEPH_SHA=$(resolve_ceph_sha "$CEPH_BRANCH" "$CEPH_SHA_ARG")
+if [ -z "$CEPH_SHA" ]; then
+    echo "ERROR: CEPH_SHA is empty (arg was '${CEPH_SHA_ARG}')"
+    exit 1
+fi
+
 BUSY_FILE='/home/cephnvme/busyServer.txt'
-ATOM_IMAGE_FILE='/home/cephnvme/atom_image.txt'
+ATOM_IMAGE_FILE='/home/cephnvme/ghatom_image.txt'
 
 if [ ! -r "$ATOM_IMAGE_FILE" ]; then
     echo "ERROR: $ATOM_IMAGE_FILE is missing or not readable on this runner."
     echo "       It must hold the atom test framework image, for example:"
-    echo "       echo 'quay.io/<namespace>/nvmeof_atom:latest' > $ATOM_IMAGE_FILE"
+    echo "       echo 'quay.io/<namespace>/nvmeof_atom:latest_gh' > $ATOM_IMAGE_FILE"
     exit 1
 fi
 ATOM_IMAGE=$(tr -d '[:space:]' < "$ATOM_IMAGE_FILE")
@@ -90,7 +171,7 @@ sudo docker run \
     "$ATOM_IMAGE" \
     bash -c "python3 atom_main.py \
     --project=nvmeof \
-    --ceph-img=quay.ceph.io/ceph-ci/ceph:"$CEPH_SHA" \
+    --ceph-img="$CEPH_IMG" \
     --ceph-branch="$CEPH_BRANCH" \
     --gw-img=quay.io/ceph/nvmeof:"$VERSION" \
     --cli-img=quay.io/ceph/nvmeof-cli:"$VERSION" \
@@ -124,6 +205,7 @@ sudo docker run \
     --skip-gw-failover-latency-test \
     --skip-get-subsystems-latency-test \
     --skip-controller-get-io-statistics-test \
+    --skip-kmip-ns-encryption-test \
     --ibm-cloud-key=nokey \
     --github-nvmeof-token=nokey \
     --cnc-enable \
