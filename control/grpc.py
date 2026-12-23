@@ -8785,6 +8785,11 @@ class GatewayService(pb2_grpc.GatewayServicer):
 
         subsystems = []
         cache_subsystems = []
+        if request.subsystem_nqn and (request.subsystem_nqn not in self.subsys_serial) \
+                and not GatewayUtils.is_discovery_nqn(request.subsystem_nqn):
+            errmsg = f"Failure listing subsystems: No such subsystem \"{request.subsystem_nqn}\""
+            self.logger.info(errmsg)
+            return pb2.subsystems_info_cli(status=errno.ENOENT, error_message=errmsg, subsystems=[])
         try:
             if request.subsystem_nqn:
                 ret = self.spdk_rpc_subsystems_client.nvmf_get_subsystems(nqn=request.subsystem_nqn)
