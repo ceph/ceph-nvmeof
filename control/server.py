@@ -1169,6 +1169,8 @@ class GatewayServer:
                            f"aborting gateway"
                 if self.gateway_rpc:
                     self.gateway_rpc.up_and_running = False
+                if self.omap_state:
+                    self.omap_state.up_and_running = False
                 self.set_gateway_exit_message(exit_msg)
                 time.sleep(2)
                 assert False, exit_msg
@@ -1383,14 +1385,13 @@ class GatewayServer:
                         ignore_unknown_fields=True)
                     rc = self.gateway_rpc.set_subsystem_use_group_config_network_masks(req)
                     abort_server_on_update_error(rc.status, rc.error_message)
-            elif key.startswith(GatewayState.SUBSYSTEM_NETWORK_ADD_PREFIX):
-                if not is_add_req:
+            elif key.startswith(GatewayState.SUBSYSTEM_NETWORK_PREFIX):
+                if is_add_req:
                     req = json_format.Parse(val, pb2.add_subsystem_network_req(),
                                             ignore_unknown_fields=True)
                     rc = self.gateway_rpc.add_subsystem_network(req)
                     abort_server_on_update_error(rc.status, rc.error_message)
-            elif key.startswith(GatewayState.SUBSYSTEM_NETWORK_DEL_PREFIX):
-                if not is_add_req:
+                else:
                     req = json_format.Parse(val, pb2.del_subsystem_network_req(),
                                             ignore_unknown_fields=True)
                     rc = self.gateway_rpc.del_subsystem_network(req)

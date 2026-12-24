@@ -2658,14 +2658,15 @@ class GatewayService(pb2_grpc.GatewayServicer):
                 self.logger.error(errmsg)
                 return pb2.req_status(status=errno.EINVAL, error_message=errmsg)
 
-            if subsys_entry.use_group_config_network_masks:
+            if context and subsys_entry.use_group_config_network_masks:
                 errmsg = f"{failure_prefix}: subsystem {request.subsystem_nqn} is using " \
                          f"the gateway group config's listener network masks, disable that first"
                 self.logger.error(errmsg)
                 return pb2.req_status(status=errno.EINVAL, error_message=errmsg)
             try:
                 network_to_add = request.network_mask
-                existing_network_masks = set(subsys_entry.network_mask)
+                existing_network_masks = set(
+                    self.subsys_network[request.subsystem_nqn].network_masks)
                 if network_to_add in existing_network_masks:
                     warnmsg = f"Network mask {request.network_mask} already exists for " \
                               f"subsystem {request.subsystem_nqn}"
@@ -2683,6 +2684,8 @@ class GatewayService(pb2_grpc.GatewayServicer):
                 if context:
                     # add network to subsystem's OMAP
                     subsys_entry.network_mask[:] = new_network_mask
+                    subsys_entry.use_group_config_network_masks = \
+                        self.subsys_network[request.subsystem_nqn].use_group_conf
                     json_req = json_format.MessageToJson(
                         subsys_entry, preserving_proto_field_name=True,
                         including_default_value_fields=True)
@@ -2708,7 +2711,7 @@ class GatewayService(pb2_grpc.GatewayServicer):
             "RPC is unlocked when calling del_subsystem_network_safe()"
 
         self.logger.info(
-            f"Received request to delete network to subsystem {request.subsystem_nqn}, "
+            f"Received request to delete network from subsystem {request.subsystem_nqn}, "
             f"network mask: {request.network_mask}, context: {context}")
 
         if not request.subsystem_nqn:
@@ -2745,7 +2748,7 @@ class GatewayService(pb2_grpc.GatewayServicer):
                 return pb2.req_status(status=errno.ENOENT, error_message=errmsg)
             assert subsys_entry, f"{failure_prefix}: Can't find entry for subsystem " \
                                  f"{request.subsystem_nqn}"
-            if subsys_entry.use_group_config_network_masks:
+            if context and subsys_entry.use_group_config_network_masks:
                 errmsg = f"{failure_prefix}: subsystem {request.subsystem_nqn} is using the " \
                          f"gateway group config's listener network masks, there is no " \
                          f"explicit network mask to delete"
@@ -2758,7 +2761,8 @@ class GatewayService(pb2_grpc.GatewayServicer):
                               f"subsystem {request.subsystem_nqn}"
                     self.logger.warning(warnmsg)
                     return pb2.req_status(status=0, error_message=warnmsg)
-                existing_network_mask = set(subsys_entry.network_mask)
+                existing_network_mask = set(
+                    self.subsys_network[request.subsystem_nqn].network_masks)
                 if network_to_delete not in existing_network_mask:
                     warnmsg = f"Network mask {request.network_mask} not " \
                               f"found for subsystem {request.subsystem_nqn}"
@@ -2792,6 +2796,8 @@ class GatewayService(pb2_grpc.GatewayServicer):
                 if context:
                     # remove network from subsystem's OMAP
                     subsys_entry.network_mask[:] = new_network_mask
+                    subsys_entry.use_group_config_network_masks = \
+                        self.subsys_network[request.subsystem_nqn].use_group_conf
                     json_req = json_format.MessageToJson(
                         subsys_entry, preserving_proto_field_name=True,
                         including_default_value_fields=True)
@@ -2951,14 +2957,14 @@ class GatewayService(pb2_grpc.GatewayServicer):
             assert subsys_entry, f"{failure_prefix}: Can't find entry for subsystem " \
                                  f"{request.subsystem_nqn}"
 
-            if use_conf == subsys_entry.use_group_config_network_masks:
+            if use_conf == self.subsys_network[request.subsystem_nqn].use_group_conf:
                 warnmsg = f"Group config network masks are already {cmd_txt}d for " \
                           f"subsystem {request.subsystem_nqn}"
                 self.logger.warning(warnmsg)
                 return pb2.set_subsystem_use_group_config_network_masks_status(
                     status=0, error_message=warnmsg)
 
-            if use_conf and subsys_entry.network_mask:
+            if context and use_conf and self.subsys_network[request.subsystem_nqn].network_masks:
                 errmsg = f"{failure_prefix}: subsystem {request.subsystem_nqn} already has an " \
                          f"explicit network mask configured, delete it first"
                 self.logger.error(errmsg)
@@ -3006,6 +3012,8 @@ class GatewayService(pb2_grpc.GatewayServicer):
                     use_group_conf=use_conf)
                 if context:
                     subsys_entry.use_group_config_network_masks = use_conf
+                    subsys_entry.network_mask[:] = \
+                        self.subsys_network[request.subsystem_nqn].network_masks
                     json_req = json_format.MessageToJson(
                         subsys_entry, preserving_proto_field_name=True,
                         including_default_value_fields=True)
@@ -7969,7 +7977,8 @@ class GatewayService(pb2_grpc.GatewayServicer):
         peer_msg = self.get_peer_message(context)
         self.logger.info(f"Received request to create {request.host_name}"
                          f" TCP {adrfam} listener for {request.nqn} at"
-                         f" {request.traddr}:{request.trsvcid}, secure: {request.secure},"
+                         f" {GatewayUtils.escape_address_if_ipv6(request.traddr)}:"
+                         f"{request.trsvcid}, secure: {request.secure},"
                          f" verify host name: {request.verify_host_name},"
                          f" force: {request.force},"
                          f" context: {context}{peer_msg}")
