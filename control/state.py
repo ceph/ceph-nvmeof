@@ -1775,6 +1775,83 @@ class GatewayStateHandler:
             return (False, None, None)
         return (True, add, delete)
 
+    def subsystem_several_changes_steps(self, subsys_nqn, old_val, new_val):
+        # If several of the fields we can change without re-adding the subsystem have
+        # changed together, split the change into the same requests we use when only one
+        # of them changes. The requests are returned in the order they should be applied,
+        # each with the subsystem entry as it is once it is applied, as the requests
+        # validate against the local subsystem entry
+        old_req = self._parse_subsystem_req(old_val)
+        new_req = self._parse_subsystem_req(new_val)
+        entry = self._parse_subsystem_req(old_val)
+        if old_req is None or new_req is None or entry is None:
+            return None
+
+        for req in [old_req, new_req]:
+            req.dhchap_key = GatewayStateHandler._normalize_json_string(req.dhchap_key)
+            req.key_encrypted = GatewayStateHandler._normalize_json_boolean(req.key_encrypted)
+            req.use_group_config_network_masks = GatewayStateHandler._normalize_json_boolean(
+                req.use_group_config_network_masks)
+        other_fields = copy.copy(old_req)
+        other_fields.dhchap_key = new_req.dhchap_key
+        other_fields.key_encrypted = new_req.key_encrypted
+        other_fields.network_mask[:] = new_req.network_mask
+        other_fields.use_group_config_network_masks = new_req.use_group_config_network_masks
+        if other_fields != new_req:
+            # Something else is different, the subsystem has to be re-added
+            return None
+
+        key_changed = old_req.dhchap_key != new_req.dhchap_key or \
+            old_req.key_encrypted != new_req.key_encrypted
+        add = [net for net in new_req.network_mask if net not in old_req.network_mask]
+        delete = [net for net in old_req.network_mask if net not in new_req.network_mask]
+        disable_group_conf = old_req.use_group_config_network_masks and \
+            not new_req.use_group_config_network_masks
+        enable_group_conf = new_req.use_group_config_network_masks and \
+            not old_req.use_group_config_network_masks
+        if not key_changed and not add and not delete and \
+           not disable_group_conf and not enable_group_conf:
+            return None
+
+        def step(state_key, req, is_add_req):
+            return (state_key,
+                    json_format.MessageToJson(req, preserving_proto_field_name=True,
+                                              including_default_value_fields=True),
+                    is_add_req,
+                    json_format.MessageToJson(entry, preserving_proto_field_name=True,
+                                              including_default_value_fields=True))
+
+        group_conf_key = GatewayState.build_subsystem_use_group_config_network_masks_key(
+            subsys_nqn)
+        # Group config network masks should be disabled before adding a network mask and
+        # all network masks should be deleted before enabling them
+        before_removals = []
+        if disable_group_conf:
+            entry.use_group_config_network_masks = False
+            req = pb2.set_subsystem_use_group_config_network_masks_req(
+                subsystem_nqn=subsys_nqn, use_group_config_network_masks=False)
+            before_removals.append(step(group_conf_key, req, True))
+        # Like with network mask only changes, these are sent with the removals
+        for net in add:
+            entry.network_mask.append(net)
+            req = pb2.add_subsystem_network_req(subsystem_nqn=subsys_nqn, network_mask=net)
+            before_removals.append(step(GatewayState.build_subsystem_network_add_key(
+                subsys_nqn, net), req, False))
+        for net in delete:
+            entry.network_mask.remove(net)
+            req = pb2.del_subsystem_network_req(subsystem_nqn=subsys_nqn, network_mask=net)
+            before_removals.append(step(GatewayState.build_subsystem_network_del_key(
+                subsys_nqn, net), req, False))
+        after_additions = []
+        if enable_group_conf:
+            entry.use_group_config_network_masks = True
+            req = pb2.set_subsystem_use_group_config_network_masks_req(
+                subsystem_nqn=subsys_nqn, use_group_config_network_masks=True)
+            after_additions.append(step(group_conf_key, req, True))
+
+        return (key_changed, new_req.dhchap_key, new_req.key_encrypted,
+                before_removals, after_additions)
+
     def break_namespace_attribute_key(self, prefix: str, ns_key: str):
         if not ns_key.startswith(prefix):
             self.logger.warning(f"Invalid namespace attribute key \"{ns_key}\", "
@@ -1941,6 +2018,7 @@ class GatewayStateHandler:
                 only_subsystem_key_changed = []
                 only_subsystem_network_changed = []
                 only_subsystem_use_group_config_network_mask_changed = []
+                subsystem_several_changes = []
                 auto_listener_add = []
                 for key in list(changed.keys()):
                     if key.startswith(GatewayState.NAMESPACE_PREFIX):
@@ -2009,12 +2087,14 @@ class GatewayStateHandler:
                                                           new_ctrlr_dhchap_key,
                                                           new_ctrlr_key_encrypted))
                     elif key.startswith(GatewayState.SUBSYSTEM_PREFIX):
+                        only_one_changed = False
                         (should_process,
                          new_dhchap_key,
                          new_key_encrypted) = self.subsystem_only_key_changed(
                             local_state_dict[key],
                             omap_state_dict[key])
                         if should_process:
+                            only_one_changed = True
                             self.logger.debug(f"Found {key} where only the key has changed. The "
                                               f"new DHCHAP key is {new_dhchap_key}")
                             only_subsystem_key_changed.append((key,
@@ -2024,6 +2104,7 @@ class GatewayStateHandler:
                             local_state_dict[key],
                             omap_state_dict[key])
                         if should_process:
+                            only_one_changed = True
                             self.logger.debug(f"Found {key} where only the network has changed.")
                             only_subsystem_network_changed.append((key, add_n, del_n))
                         (should_process,
@@ -2031,11 +2112,33 @@ class GatewayStateHandler:
                             local_state_dict[key],
                             omap_state_dict[key])
                         if should_process:
+                            only_one_changed = True
                             self.logger.debug(f"Found {key} where only "
                                               f"use_group_config_network_masks has changed. "
                                               f"The new value is {new_use_conf}")
                             only_subsystem_use_group_config_network_mask_changed.append(
                                 (key, new_use_conf))
+                        subsys_nqn = None
+                        if not only_one_changed:
+                            subsys_nqn = self.break_subsystem_key(key)
+                        if subsys_nqn:
+                            steps = self.subsystem_several_changes_steps(subsys_nqn,
+                                                                         local_state_dict[key],
+                                                                         omap_state_dict[key])
+                            if steps:
+                                (key_changed, new_dhchap_key, new_key_encrypted,
+                                 before_removals, after_additions) = steps
+                                step_keys = [step[0] for step in before_removals + after_additions]
+                                self.logger.debug(f"Found {key} where several fields have "
+                                                  f"changed. Key changed: {key_changed}, "
+                                                  f"steps: {step_keys}")
+                                if key_changed:
+                                    only_subsystem_key_changed.append((key,
+                                                                       new_dhchap_key,
+                                                                       new_key_encrypted))
+                                subsystem_several_changes.append((key, subsys_nqn,
+                                                                  before_removals,
+                                                                  after_additions))
                 for key in added.keys():
                     if key.startswith(GatewayState.SUBSYSTEM_PREFIX):
                         subsystem = self._parse_subsystem_req(omap_state_dict[key])
@@ -2289,6 +2392,8 @@ class GatewayStateHandler:
                         except Exception:
                             self.logger.exception("Exception formatting add/del subsystem "
                                                   "network request")
+                for subsys_key, _, _, _ in subsystem_several_changes:
+                    changed.pop(subsys_key, None)
                 for subsystem_req in auto_listener_add:
                     subsystem_nqn = subsystem_req.subsystem_nqn
                     autolistener_key = GatewayState.build_subsystem_network_mask_key(subsystem_nqn)
@@ -2300,7 +2405,8 @@ class GatewayStateHandler:
                    len(ns_location_changed) > 0 or len(ns_trash_image_changed) > 0 or \
                    len(ns_auto_resize_changed) > 0 or len(auto_listener_add) > 0 or \
                    len(only_subsystem_network_changed) > 0 or \
-                   len(only_subsystem_use_group_config_network_mask_changed) > 0:
+                   len(only_subsystem_use_group_config_network_mask_changed) > 0 or \
+                   len(subsystem_several_changes) > 0:
                     grouped_changed = self._group_by_prefix(changed, prefix_list)
 
                     if len(only_subsystem_key_changed) > 0:
@@ -2367,6 +2473,8 @@ class GatewayStateHandler:
                 grouped_removed = self._group_by_prefix(removed, prefix_list)
 
                 # Handle OMAP removals and remove outdated changed components
+                for _, subsys_nqn, before_removals, _ in subsystem_several_changes:
+                    self._update_subsystem_steps(subsys_nqn, before_removals)
                 grouped_removed.update(grouped_changed)
                 if grouped_removed:
                     prefix_list_copy = prefix_list.copy()
@@ -2376,6 +2484,8 @@ class GatewayStateHandler:
                 grouped_added.update(grouped_changed)
                 if grouped_added:
                     self._update_call_rpc(grouped_added, True, prefix_list)
+                for _, subsys_nqn, _, after_additions in subsystem_several_changes:
+                    self._update_subsystem_steps(subsys_nqn, after_additions)
 
                 # Update local state and version
                 self.local.reset(omap_state_dict)
@@ -2407,6 +2517,13 @@ class GatewayStateHandler:
                 if key.startswith(prefix):
                     grouped_state_update[prefix][key] = val
         return grouped_state_update
+
+    def _update_subsystem_steps(self, subsys_nqn, steps):
+        """Calls the RPCs of a subsystem change one by one, updating the local subsystem
+           entry after each one, as the next RPC validates against it."""
+        for state_key, json_req, is_add_req, entry in steps:
+            self.gateway_rpc_caller({state_key: json_req}, is_add_req, self.break_update_interval)
+            self.local.add_subsystem(subsys_nqn, entry)
 
     def _update_call_rpc(self, grouped_state_update, is_add_req, prefix_list):
         """Calls to initiate gateway RPCs in necessary component order."""
