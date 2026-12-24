@@ -22,6 +22,14 @@ quay_ceph_ci_tag_exists() {
     [ -n "$n" ] && [ "$n" != "0" ] && [ "$n" != "null" ]
 }
 
+quay_ceph_release_tag_exists() {
+    local tag="$1" n
+    n=$(curl -sS --max-time 15 \
+        "https://quay.io/api/v1/repository/ceph/ceph/tag/?specificTag=${tag}&onlyActiveTags=true" \
+        | jq -r '.tags | length')
+    [ -n "$n" ] && [ "$n" != "0" ] && [ "$n" != "null" ]
+}
+
 # Newest ready Shaman SHA for distro that still exists on quay.ceph.io.
 # Prints the SHA to stdout, or nothing if none of the candidates have a tag.
 sha_from_shaman_distro() {
@@ -49,8 +57,22 @@ sha_from_shaman_distro() {
 
 # Prefer centos/9 (cluster nodes). If that SHA is gone from quay, use rocky/10.
 resolve_ceph_sha() {
-    local branch="$1" ref="$2" sha
+    local branch="$1" ref="$2" sha tag
     if [ "$ref" != "latest" ]; then
+        # Release tag (e.g. "20.2.1" or "v20.2.1"): these live on quay.io/ceph/ceph,
+        # never on quay.ceph.io/ceph-ci/ceph, so checking quay_ceph_ci_tag_exists would
+        # always miss and silently fall back to a "latest" build instead of the
+        # release the caller explicitly asked for. Validate against the release repo
+        # and fail loudly rather than substituting a different build.
+        if echo "$ref" | grep -qE '^[vV]?[0-9]+\.[0-9]+\.[0-9]+$'; then
+            tag="v$(echo "$ref" | sed 's/^[vV]//')"
+            if quay_ceph_release_tag_exists "$tag"; then
+                printf '%s' "$tag"
+                return
+            fi
+            echo "ERROR: CEPH_SHA=${ref} is a release tag but ${tag} was not found on quay.io/ceph/ceph" >&2
+            exit 1
+        fi
         if quay_ceph_ci_tag_exists "$ref"; then
             printf '%s' "$ref"
             return

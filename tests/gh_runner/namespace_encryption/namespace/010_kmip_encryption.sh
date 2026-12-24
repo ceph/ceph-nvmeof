@@ -104,19 +104,11 @@ ns_field() {
 }
 
 rbd_du_used_bytes() {
-    local image="$1" value unit
-    local out
-    out="$(rbd_cmd -p "$RBD_POOL" du "$image")"
-    read -r value unit < <(printf '%s\n' "$out" |
-        awk -v img="$image" '$1 == img { print $(NF-1), $NF }')
-    [ -n "${value:-}" ] || { echo 0; return 1; }
-    case "$unit" in
-        B)   echo "${value%.*}" ;;
-        KiB) echo "$((${value%.*} * 1024))" ;;
-        MiB) echo "$((${value%.*} * 1024 * 1024))" ;;
-        GiB) echo "$((${value%.*} * 1024 * 1024 * 1024))" ;;
-        *)   echo 0; return 1 ;;
-    esac
+    local image="$1" value
+    value="$(rbd_cmd -p "$RBD_POOL" du --exact --format json "$image" |
+        json_get "[.images[] | select(.name == \"$image\")] | first | .used_size")"
+    [ -n "${value:-}" ] && [ "$value" != "null" ] || { echo 0; return 1; }
+    echo "$value"
 }
 
 provision_kmip() {
