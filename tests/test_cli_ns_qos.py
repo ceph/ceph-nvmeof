@@ -50,6 +50,10 @@ def two_gateways(config):
         configB.config["spdk"]["tgt_cmd_extra_args"] = "--disable-cpumask-locks"
 
     ceph_utils = CephUtils(config)
+    ceph_utils.execute_ceph_monitor_command(
+        "{" + '"prefix":"config set", "who": "mon", '
+        '"name": "mon_nvmeofgw_default_ha_mode", "value": "0"' + "}"
+    )
     gatewayA = GatewayServer(configA)
     gatewayB = GatewayServer(configB)
     ceph_utils.execute_ceph_monitor_command(

@@ -251,6 +251,11 @@ def two_gateways(config):
     kmip_dir1 = os.path.join(kmip_dir1, "certs")
     kmip_dir2 = os.path.join(kmip_dir2, "certs")
     ceph_utils = CephUtils(config)
+    # Equivalent of: ceph config set mon mon_nvmeofgw_default_ha_mode 1
+    ceph_utils.execute_ceph_monitor_command(
+        "{" + '"prefix":"config set", "who": "mon", '
+        '"name": "mon_nvmeofgw_default_ha_mode", "value": "0"' + "}"
+    )
     gatewayA = GatewayServer(configA)
     gatewayB = GatewayServer(configB)
     ceph_utils.execute_ceph_monitor_command(

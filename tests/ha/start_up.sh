@@ -46,6 +46,14 @@ while true; do
 done
 echo ✅ ceph is healthy
 
+# The monitor default is Active/Active (1). Legacy tests need Active/Passive (0),
+# set before the gateways are created. Active/Active tests set KEEP_DEFAULT_HA_MODE=1
+# (see start_up_state_transitions_a_a.sh) to leave the monitor configuration alone.
+if [ -z "${KEEP_DEFAULT_HA_MODE:-}" ]; then
+  echo ℹ️  Set legacy Active/Passive HA mode
+  docker compose exec -T ceph ceph tell mon.a config set mon_nvmeofgw_default_ha_mode 0
+fi
+
 echo ℹ️  Starting $SCALE nvmeof gateways
 docker compose up -d --remove-orphans --scale nvmeof=$SCALE nvmeof
 
