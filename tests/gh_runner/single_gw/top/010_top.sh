@@ -2,7 +2,7 @@
 #
 # single_gw/top/010_top.sh
 #
-#     ceph nvmeof top io [--nqn] [--sort-by] [--summary] [--no-header] ...
+#     ceph nvmeof top io --nqn [--sort-by] [--summary] [--no-header] ...
 #     ceph nvmeof top cpu [--sort-by] [--no-header] ...
 #     ceph nvmeof top connection --nqn --host-nqn [--sort-by] ...
 #
@@ -19,10 +19,12 @@
 # Python block-buffers and SIGTERM from `timeout` discards the frames.
 # PYTHONUNBUFFERED=1 is what actually makes a frame show up in the log.
 #
-# `top io --server-address` only lists namespaces whose load-balancing group
-# matches that gateway. The namespace is created in the target gateway's
-# group so the image row is in the table, not skipped as
-# "<no namespaces defined>".
+# `top io` requires --nqn (same as `top connection`).
+#
+# Current dashboard `collect_io_data` always calls get_lbg_gws_map(service),
+# which uses the orchestrator (`nvmeof.rbd`). A vstart cluster has no orch, so
+# the command prints ENOENT / "Failed to retrieve load balancing group mapping"
+# and never emits a table. The image-row check is skipped in that case.
 #
 # --sort-by takes a column *title* rather than a field name, and the command
 # validates it. A wrong one prints EINVAL on stderr. The ceph.in poll=True
@@ -96,7 +98,8 @@ assert_ok "host add" nvmeof_cmd host add --nqn "$NQN" --host-nqn "$HOST"
 section "nvmeof top io"
 # ---------------------------------------------------------------------------
 
-assert_ok "top io" top_cmd io
+top_rejects "top io requires --nqn" "Required argument '--nqn' missing" \
+    top_cmd io
 assert_ok "top io --nqn" top_cmd io --nqn "$NQN"
 assert_ok "top io --summary" top_cmd io --nqn "$NQN" --summary=true
 assert_ok "top io --no-header" top_cmd io --nqn "$NQN" --no-header=true
@@ -104,9 +107,16 @@ assert_ok "top io --with-timestamp" top_cmd io --nqn "$NQN" --with-timestamp=tru
 assert_ok "top io --sort-by NSID" top_cmd io --nqn "$NQN" --sort-by NSID
 assert_ok "top io --descending" top_cmd io --nqn "$NQN" --sort-by NSID --descending=true
 
-# The namespace created above has to show up in the IO view.
-assert_contains "$(top_cmd io --nqn "$NQN")" "$IMAGE" \
-    "top io lists the namespace's image"
+# The namespace created above has to show up in the IO view when the dashboard
+# can resolve LBG mapping. vstart has no orchestrator, so that lookup fails.
+top_cmd io --nqn "$NQN" || true
+io_out="$(recall_last OUT)"
+io_err="$(recall_last ERR)"
+if [[ "$io_err" == *"load balancing group mapping"* ]]; then
+    warn "top io table skipped: dashboard needs orchestrator for $NVMEOF_SERVICE_NAME (vstart has none)"
+else
+    assert_contains "$io_out" "$IMAGE" "top io lists the namespace's image"
+fi
 
 top_rejects "top io rejects a sort column that does not exist" "Invalid sort-by" \
     top_cmd io --nqn "$NQN" --sort-by NoSuchColumn
