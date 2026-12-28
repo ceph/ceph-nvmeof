@@ -400,6 +400,38 @@ def test_set_subsystem_key_with_deleted_host_controller_key(caplog, two_gateways
             break
 
 
+def assert_host_has_no_stored_controller_key(gateway, dhchap_key):
+    state = gateway.gateway_state.omap.get_state()
+    found = False
+    for key, val in state.items():
+        if not key.startswith(gateway.gateway_state.local.HOST_PREFIX):
+            continue
+        valstr = val.decode()
+        if subsystem1 in key and hostnqn1 in key:
+            found = True
+            assert f'"dhchap_key": "{dhchap_key}"' in valstr
+            assert '"dhchap_ctrlr_key":' not in valstr or '"dhchap_ctrlr_key": ""' in valstr
+            break
+    assert found
+
+
+def test_subsystem_key_not_stored_as_host_controller_key(caplog, two_gateways):
+    gatewayA, _, _, _ = two_gateways
+    caplog.clear()
+    cli(["subsystem", "change_key", "--subsystem", subsystem1, "--dhchap-key", dhchapkey7])
+    assert f"Changing DH-HMAC-CHAP key for subsystem {subsystem1}: Successful" in caplog.text
+    assert_host_has_no_stored_controller_key(gatewayA, dhchapkey5)
+    caplog.clear()
+    cli(["host", "change_key", "--subsystem", subsystem1, "--host-nqn", hostnqn1,
+         "--dhchap-key", dhchapkey4])
+    assert f"Changing DH-HMAC-CHAP key for host {hostnqn1} on subsystem {subsystem1}: " \
+           f"Successful" in caplog.text
+    assert_host_has_no_stored_controller_key(gatewayA, dhchapkey4)
+    caplog.clear()
+    cli(["subsystem", "del_key", "--subsystem", subsystem1])
+    assert f"Deleting DH-HMAC-CHAP key for subsystem {subsystem1}: Successful" in caplog.text
+
+
 def test_del_controller_key_instead_of_subsystem_key(caplog, two_gateways):
     gatewayA, _, _, _ = two_gateways
     caplog.clear()
