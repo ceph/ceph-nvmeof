@@ -699,11 +699,18 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
       - name: Container_images_nvmeof folder (tar files) download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          GH_PROMPT_DISABLED: "1"
+          GH_PAGER: cat
         run: |
           rm -rf container_images_nvmeof
           for i in {1..5}; do
             echo "Attempt $i to download artifacts from run ${{ github.run_id }}..."
-            gh run download "${{ github.run_id }}" --pattern "container_images_nvmeof" && break
+            timeout 180 gh run download "${{ github.run_id }}" \
+              --repo "${{ github.repository }}" \
+              --pattern "container_images_nvmeof" && break
             echo "Download failed. Retrying in $((i * 5))s..."
             sleep $((i * 5))
           done
@@ -711,12 +718,11 @@ jobs:
             echo "ERROR: artifact 'container_images_nvmeof' was never downloaded for run ${{ github.run_id }}"
             exit 1
           fi
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Cluster build and Atom tests run
         if: always()
         run: |
+          set -e
           set -o pipefail
           . .env
           ACTION_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
@@ -724,6 +730,8 @@ jobs:
 
       - name: Atom artifact build
         if: always()
+        env:
+          ACTION_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: ./tests/atom/cpArtifactAndCleanup.sh
 
   # Builds the UBI 9 / CentOS Stream 9 images and runs the unsecured demo I/O
