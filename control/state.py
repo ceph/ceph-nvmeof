@@ -1637,6 +1637,12 @@ class GatewayStateHandler:
         new_req.psk = GatewayStateHandler._normalize_json_string(new_req.psk)
         old_req.psk_encrypted = GatewayStateHandler._normalize_json_boolean(old_req.psk_encrypted)
         new_req.psk_encrypted = GatewayStateHandler._normalize_json_boolean(new_req.psk_encrypted)
+        if old_req.psk != new_req.psk and old_req.psk_encrypted and new_req.psk_encrypted and \
+           self.crypto:
+            # The PSK is encrypted again when the key is changed, so compare the PSK itself
+            old_psk = self.crypto.decrypt_text(old_req.psk)
+            if old_psk and old_psk == self.crypto.decrypt_text(new_req.psk):
+                old_req.psk = new_req.psk
         dhchap_key_changed = old_req.dhchap_key != new_req.dhchap_key
         old_req.dhchap_key = new_req.dhchap_key
         old_req.key_encrypted = new_req.key_encrypted
