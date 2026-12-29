@@ -55,10 +55,24 @@ sha_from_shaman_distro() {
     return 1
 }
 
-# ghatom cluster nodes are ROCKY10, so the SHA must have a ready shaman
-# rocky/10 repo (cephadm/ceph-common) and a quay.ceph.io tag.
+# Map CLUSTER_NODES_OS to the shaman distro used for CEPH_SHA=latest.
+# Inventory groups are multiIBMCloudServers_${ATOM_ENV} (e.g. m7_rocky10).
+shaman_distro_for_os() {
+    case "$1" in
+        CentOS9)  echo "centos/9" ;;
+        CentOS10) echo "centos/10" ;;
+        ROCKY10)  echo "rocky/10" ;;
+        *)
+            echo "ERROR: unsupported CLUSTER_NODES_OS=$1 (expected CentOS9, CentOS10, or ROCKY10)" >&2
+            return 1
+            ;;
+    esac
+}
+
+# SHA must have a ready shaman repo for the selected cluster OS and a quay.ceph.io tag.
 resolve_ceph_sha() {
-    local branch="$1" ref="$2" sha tag
+    local branch="$1" ref="$2" sha tag distro
+    distro=$(shaman_distro_for_os "$CLUSTER_NODES_OS") || exit 1
     if [ "$ref" != "latest" ]; then
         # Release tag (e.g. "20.2.1" or "v20.2.1"): these live on quay.io/ceph/ceph,
         # never on quay.ceph.io/ceph-ci/ceph, so checking quay_ceph_ci_tag_exists would
@@ -78,15 +92,16 @@ resolve_ceph_sha() {
             printf '%s' "$ref"
             return
         fi
-        echo "CEPH_SHA=${ref} is not on quay.ceph.io; looking up rocky/10" >&2
+        echo "ERROR: CEPH_SHA=${ref} is not a release tag and has no quay.ceph.io/ceph-ci/ceph tag" >&2
+        exit 1
     fi
-    echo "Resolving CEPH_SHA=latest from shaman rocky/10 (must exist on quay)" >&2
-    sha=$(sha_from_shaman_distro "$branch" "rocky/10" || true)
+    echo "Resolving CEPH_SHA=latest from shaman ${distro} (must exist on quay)" >&2
+    sha=$(sha_from_shaman_distro "$branch" "$distro" || true)
     if [ -n "$sha" ]; then
         printf '%s' "$sha"
         return
     fi
-    echo "ERROR: no rocky/10 SHA for branch=${branch} has a quay.ceph.io/ceph-ci/ceph tag" >&2
+    echo "ERROR: no ${distro} SHA for branch=${branch} has a quay.ceph.io/ceph-ci/ceph tag" >&2
     exit 1
 }
 
@@ -102,6 +117,12 @@ CEPH_BRANCH="${2:-${CEPH_BRANCH:-}}"
 CEPH_SHA_ARG="${3:-${CEPH_SHA:-latest}}"
 ACTION_URL="${4:-}"
 
+# m7 inventory was split into OS-specific groups. This branch defaults to
+# rocky10.
+ATOM_ENV="${ATOM_ENV:-m7_rocky10}"
+CLUSTER_NODES_OS="${CLUSTER_NODES_OS:-ROCKY10}"
+ATOM_ARTIFACT_DIR="multiIBMCloudServers_${ATOM_ENV}"
+
 if [ -z "$CEPH_BRANCH" ]; then
     echo "ERROR: CEPH_BRANCH is empty (pass \$2 or set CEPH_BRANCH in .env)"
     exit 1
@@ -114,7 +135,7 @@ if [ -z "$CEPH_SHA" ]; then
 fi
 
 BUSY_FILE='/home/cephnvme/busyServer.txt'
-ATOM_IMAGE_FILE='/home/cephnvme/ghatom_image.txt'
+ATOM_IMAGE_FILE='/home/cephnvme/ghAtomImage.txt'
 
 if [ ! -r "$ATOM_IMAGE_FILE" ]; then
     echo "ERROR: $ATOM_IMAGE_FILE is missing or not readable on this runner."
@@ -130,6 +151,9 @@ fi
 
 echo "CEPH_SHA found is: $CEPH_SHA"
 echo "ATOM_IMAGE is: $ATOM_IMAGE"
+echo "ATOM_ENV is: $ATOM_ENV"
+echo "CLUSTER_NODES_OS is: $CLUSTER_NODES_OS"
+echo "ATOM_ARTIFACT_DIR is: $ATOM_ARTIFACT_DIR"
 
 # Choose the Ceph image based on the CEPH_SHA format:
 # - release tag ("20.2.2" or "v20.2.1") -> official quay.io/ceph/ceph, tag always prefixed with "v"
@@ -161,8 +185,9 @@ check_cluster_busy() {
 
 hostname
 check_cluster_busy "$BUSY_FILE" "$ACTION_URL"
-sudo rm -rf /root/.ssh/atom_backup/artifact/multiIBMCloudServers_m7/*
-sudo ls -lta /root/.ssh/atom_backup/artifact/multiIBMCloudServers_m7
+sudo mkdir -p "/root/.ssh/atom_backup/artifact/${ATOM_ARTIFACT_DIR}"
+sudo rm -rf "/root/.ssh/atom_backup/artifact/${ATOM_ARTIFACT_DIR}"/*
+sudo ls -lta "/root/.ssh/atom_backup/artifact/${ATOM_ARTIFACT_DIR}"
 
 for i in 1 2 3; do
     echo "Attempt $i to pull $ATOM_IMAGE..."
@@ -185,6 +210,7 @@ sudo docker run \
     -v /etc/localtime:/etc/localtime:ro \
     -v /root/.ssh:/root/.ssh \
     -e PYTHONUNBUFFERED=1 \
+    -e CLUSTER_NODES_OS="$CLUSTER_NODES_OS" \
     "$ATOM_IMAGE" \
     bash -c "python3 atom_main.py \
     --project=nvmeof \
@@ -232,7 +258,7 @@ sudo docker run \
     --initiator-setup-stage \
     --nvmeof-tests-stage \
     --teardown-stage \
-    --env=m7; exit \$?" 2>&1 | tee "$TEMP_OUTPUT"
+    --env=${ATOM_ENV}; exit \$?" 2>&1 | tee "$TEMP_OUTPUT"
 DOCKER_EXIT_STATUS=$?
 
 # Read the output from the temporary file

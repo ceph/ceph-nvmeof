@@ -1,5 +1,20 @@
 #!/bin/bash
 
+BUSY_FILE='/home/cephnvme/busyServer.txt'
+ACTION_URL="${ACTION_URL:-${1:-}}"
+# Must match clusterBuildTestsRun.sh defaults / overrides.
+ATOM_ENV="${ATOM_ENV:-m7_rocky10}"
+ATOM_ARTIFACT_DIR="multiIBMCloudServers_${ATOM_ENV}"
+
+owns_busy_file() {
+    local busy_file=$1
+    local action_url=$2
+
+    [ -n "$action_url" ] || return 1
+    [ -f "$busy_file" ] || return 1
+    grep -qxF "$action_url" "$busy_file"
+}
+
 process_artifacts() {
     local artifact_dir=$1
     local backup_dir=$2
@@ -21,8 +36,13 @@ process_artifacts() {
     sudo rm -rf "$busy_file"
 }
 
-process_artifacts \
-    "/home/cephnvme/artifact_m7" \
-    "/root/.ssh/atom_backup/artifact/multiIBMCloudServers_m7" \
-    "/home/cephnvme/artifact_m7.tar.gz" \
-    "/home/cephnvme/busyServer.txt"
+if owns_busy_file "$BUSY_FILE" "$ACTION_URL"; then
+    process_artifacts \
+        "/home/cephnvme/artifact_m7" \
+        "/root/.ssh/atom_backup/artifact/${ATOM_ARTIFACT_DIR}" \
+        "/home/cephnvme/artifact_m7.tar.gz" \
+        "$BUSY_FILE"
+else
+    echo "Skipping artifact cleanup and busy file removal;" \
+         "busyServer.txt is not owned by this job (ACTION_URL=${ACTION_URL:-unset})"
+fi
