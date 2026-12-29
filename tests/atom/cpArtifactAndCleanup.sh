@@ -2,6 +2,9 @@
 
 BUSY_FILE='/home/cephnvme/busyServer.txt'
 ACTION_URL="${ACTION_URL:-${1:-}}"
+# Must match clusterBuildTestsRun.sh defaults / overrides.
+ATOM_ENV="${ATOM_ENV:-m7_rocky10}"
+ATOM_ARTIFACT_DIR="multiIBMCloudServers_${ATOM_ENV}"
 
 owns_busy_file() {
     local busy_file=$1
@@ -36,7 +39,7 @@ process_artifacts() {
 if owns_busy_file "$BUSY_FILE" "$ACTION_URL"; then
     process_artifacts \
         "/home/cephnvme/artifact_m7" \
-        "/root/.ssh/atom_backup/artifact/multiIBMCloudServers_m7" \
+        "/root/.ssh/atom_backup/artifact/${ATOM_ARTIFACT_DIR}" \
         "/home/cephnvme/artifact_m7.tar.gz" \
         "$BUSY_FILE"
 else
