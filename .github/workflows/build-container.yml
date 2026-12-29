@@ -297,6 +297,9 @@ jobs:
           - name: qos_fio_run
             target: single_gw/qos
             timeout: 45  # 15 min of fio plus setup and teardown
+          - name: zero_sgl_connect_run
+            target: single_gw/zero_sgl
+            timeout: 15  # one gateway, kernel connect + raw zero-SGL connect probe
           - name: namespace_encryption
             target: namespace_encryption
             timeout: 20  # one gateway, KMIP LUKS namespace + discard
@@ -895,6 +898,8 @@ jobs:
 
       - name: Atom artifact build
         if: always()
+        env:
+          ACTION_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: ./tests/atom/cpArtifactAndCleanup.sh
 
   push-images-to-ceph-registry:
