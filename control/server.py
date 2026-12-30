@@ -406,6 +406,7 @@ class GatewayServer:
                "--gateway-pool", self.config.get("ceph", "pool"),
                "--gateway-group", self.config.get_with_default("gateway", "group", ""),
                "--monitor-group-address", self._monitor_address(),
+               "--spdk-rpc-socket", self._ensure_spdk_rpc_socket_path(),
                '-c', '/etc/ceph/ceph.conf',
                '-n', rados_id,
                '-k', '/etc/ceph/keyring']
@@ -574,13 +575,10 @@ class GatewayServer:
 
         return log_file_path
 
-    def _start_spdk(self):
-        """Starts SPDK process."""
-
-        # Start target
-        self.logger.debug(f"Configuring server {self.name}")
-        spdk_tgt_path = self.config.get("spdk", "tgt_path")
-        self.logger.info(f"SPDK Target Path: {spdk_tgt_path}")
+    def _ensure_spdk_rpc_socket_path(self):
+        """Resolve and cache the SPDK JSON-RPC Unix socket path."""
+        if self.spdk_rpc_socket_path:
+            return self.spdk_rpc_socket_path
         sockdir = self.config.get_with_default("spdk", "rpc_socket_dir", "/var/tmp/")
         if not os.path.isdir(sockdir):
             self.logger.warning(f"Directory {sockdir} does not exist, will create it")
@@ -598,6 +596,16 @@ class GatewayServer:
             raise RuntimeError("Invalid SPDK socket name.")
         self.spdk_rpc_socket_path = sockdir + sockname
         self.logger.info(f"SPDK Socket: {self.spdk_rpc_socket_path}")
+        return self.spdk_rpc_socket_path
+
+    def _start_spdk(self):
+        """Starts SPDK process."""
+
+        # Start target
+        self.logger.debug(f"Configuring server {self.name}")
+        spdk_tgt_path = self.config.get("spdk", "tgt_path")
+        self.logger.info(f"SPDK Target Path: {spdk_tgt_path}")
+        self._ensure_spdk_rpc_socket_path()
         spdk_tgt_cmd_extra_args = self.config.get_with_default(
             "spdk", "tgt_cmd_extra_args", "")
         cmd = [spdk_tgt_path, "--wait-for-rpc", "-u", "-r", self.spdk_rpc_socket_path]
