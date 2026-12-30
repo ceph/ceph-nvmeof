@@ -2,6 +2,7 @@ import pytest
 from control.server import GatewayServer
 from control.cli import main as cli
 from control.cli import main_test as cli_test
+from control.cephutils import CephUtils
 import grpc
 import os
 import shutil
@@ -10,6 +11,7 @@ import gzip
 import glob
 
 config = "ceph-nvmeof.conf"
+pool = "rbd"
 subsystem_prefix = "nqn.2016-06.io.spdk:cnode"
 
 
@@ -47,10 +49,15 @@ def gateway(config, request):
     elif request.node.name == "test_no_spdk_log":
         config.config["spdk"]["log_file_dir"] = ""
 
+    ceph_utils = CephUtils(config)
+
     with GatewayServer(config) as gateway:
 
         # Start gateway
-        gateway.set_group_id(0)
+        ceph_utils.execute_ceph_monitor_command(
+            "{" + f'"prefix":"nvme-gw create", "id": "{gateway.name}", "pool": "{pool}", '
+            f'"group": ""' + "}"
+        )
         gateway.serve()
 
         # Bind the client and Gateway

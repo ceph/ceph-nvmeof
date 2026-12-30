@@ -5,7 +5,9 @@ TARGET_ARCH := $(shell uname -m)
 
 # Assign default CPU arch related parameters.
 # A BASE_DISTRO from the environment or the make command line wins over .env.
+# The same rule applies to an explicit CEPH_BRANCH.
 _BASE_DISTRO_REQUEST := $(BASE_DISTRO)
+_CEPH_BRANCH_REQUEST := $(CEPH_BRANCH)
 include .env
 ifneq ($(_BASE_DISTRO_REQUEST),)
 override BASE_DISTRO := $(_BASE_DISTRO_REQUEST)
@@ -53,6 +55,17 @@ CENTOS_STREAM_REPOS_RPM :=
 CENTOS_GPG_KEYS_RPM :=
 else
 $(error Unsupported BASE_DISTRO '$(BASE_DISTRO)'. Use ubi10 or ubi9)
+endif
+
+# Ceph main no longer publishes centos/9 packages. UBI 9 builds against
+# Umbrella, which still publishes EL9. An explicit CEPH_BRANCH from the
+# environment or the make command line still wins.
+ifeq ($(BASE_DISTRO),ubi9)
+ifneq ($(_CEPH_BRANCH_REQUEST),)
+override CEPH_BRANCH := $(_CEPH_BRANCH_REQUEST)
+else
+override CEPH_BRANCH := umbrella
+endif
 endif
 
 # Single definition of the distro-specific images and repos. Every recipe,

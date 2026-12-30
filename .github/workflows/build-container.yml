@@ -1044,12 +1044,14 @@ jobs:
           make clean
 
   # Builds the UBI 9 / CentOS Stream 9 images and runs the unsecured demo I/O
-  # path. The default build job stays on ubi10.
+  # path. The default build job stays on ubi10. Ceph main no longer publishes
+  # centos/9 packages, so this job builds against Umbrella EL9.
   ubi9-sanity:
     if: github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     env:
       BASE_DISTRO: ubi9
+      CEPH_BRANCH: umbrella
       HUGEPAGES: 512
     steps:
       - name: Checkout code
@@ -1065,25 +1067,29 @@ jobs:
       # image has to be tagged before that build starts.
       - name: Build UBI 9 SPDK image
         timeout-minutes: 180
-        run: make BASE_DISTRO=ubi9 build SVC="spdk" SPDK_TARGET_ARCH=x86-64-v2
+        run: make BASE_DISTRO=ubi9 CEPH_BRANCH=umbrella build SVC="spdk" SPDK_TARGET_ARCH=x86-64-v2
 
       - name: Build UBI 9 bdevperf image
-        run: make BASE_DISTRO=ubi9 build SVC="bdevperf" SPDK_TARGET_ARCH=x86-64-v2
+        run: make BASE_DISTRO=ubi9 CEPH_BRANCH=umbrella build SVC="bdevperf" SPDK_TARGET_ARCH=x86-64-v2
 
       - name: Build UBI 9 Ceph image
-        run: make BASE_DISTRO=ubi9 build SVC="ceph"
+        run: make BASE_DISTRO=ubi9 CEPH_BRANCH=umbrella build SVC="ceph"
 
       - name: Build UBI 9 gateway image
-        run: make BASE_DISTRO=ubi9 build SVC="nvmeof" SPDK_TARGET_ARCH=x86-64-v2
+        run: make BASE_DISTRO=ubi9 CEPH_BRANCH=umbrella build SVC="nvmeof" SPDK_TARGET_ARCH=x86-64-v2
 
       - name: Build UBI 9 CLI image
-        run: make BASE_DISTRO=ubi9 build SVC="nvmeof-cli" SPDK_TARGET_ARCH=x86-64-v2
+        run: make BASE_DISTRO=ubi9 CEPH_BRANCH=umbrella build SVC="nvmeof-cli" SPDK_TARGET_ARCH=x86-64-v2
 
       - name: Save UBI 9 container images
         if: success() || failure()
         run: |
           . .env
-          CEPH_VERSION=$(make -s ceph-version || true)
+          # .env resets BASE_DISTRO and CEPH_BRANCH to the ubi10/main defaults.
+          # Keep this job on the UBI 9 Umbrella packages used for the build.
+          export BASE_DISTRO=ubi9
+          export CEPH_BRANCH=umbrella
+          CEPH_VERSION=$(make -s BASE_DISTRO=ubi9 CEPH_BRANCH=umbrella ceph-version || true)
           save_image() {
             image="$1"
             out="$2"
@@ -1112,7 +1118,7 @@ jobs:
 
       - name: Start containers
         timeout-minutes: 10
-        run: make BASE_DISTRO=ubi9 up
+        run: make BASE_DISTRO=ubi9 CEPH_BRANCH=umbrella up
 
       - name: Wait for the Gateway to be listening
         timeout-minutes: 3
@@ -1133,10 +1139,10 @@ jobs:
 
       - name: Display logs
         if: success() || failure()
-        run: make logs OPTS=''
+        run: make BASE_DISTRO=ubi9 CEPH_BRANCH=umbrella logs OPTS=''
 
       - name: Tear down
         if: success() || failure()
         run: |
-          make down
-          make clean
+          make BASE_DISTRO=ubi9 CEPH_BRANCH=umbrella down
+          make BASE_DISTRO=ubi9 CEPH_BRANCH=umbrella clean
