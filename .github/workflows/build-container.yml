@@ -88,6 +88,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       ceph_version: ${{ steps.ceph-version.outputs.ceph_version }}
+      ceph_branch: ${{ steps.ceph-version.outputs.ceph_branch }}
+      ceph_sha: ${{ steps.ceph-version.outputs.ceph_sha }}
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -101,6 +103,8 @@ jobs:
           . .env
           CEPH_VERSION=$(make -s ceph-version)
           echo "ceph_version=$CEPH_VERSION" >> "$GITHUB_OUTPUT"
+          echo "ceph_branch=$CEPH_BRANCH" >> "$GITHUB_OUTPUT"
+          echo "ceph_sha=$CEPH_SHA" >> "$GITHUB_OUTPUT"
           docker save $QUAY_CEPH:$CEPH_VERSION > ceph.tar
 
       - name: Upload ceph container image
@@ -901,6 +905,15 @@ jobs:
         env:
           ACTION_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: ./tests/atom/cpArtifactAndCleanup.sh
+
+  teuthology:
+    needs: [build, build-ceph]
+    if: github.repository == 'ceph/ceph-nvmeof'
+    uses: ./.github/workflows/teuthology.yml
+    with:
+      tag: ${{ github.event.pull_request.head.sha || github.sha }}
+      ceph_branch: ${{ needs.build-ceph.outputs.ceph_branch }}
+      ceph_sha: ${{ needs.build-ceph.outputs.ceph_sha }}
 
   push-images-to-ceph-registry:
     if: github.event_name == 'release'

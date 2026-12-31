@@ -1,0 +1,47 @@
+---
+name: "Teuthology"
+permissions:
+  contents: read
+on:  # yamllint disable rule:truthy
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      ceph_branch:
+        type: string
+        required: true
+      ceph_sha:
+        type: string
+        required: true
+jobs:
+  nvmeof-suite:
+    runs-on: teuthologyRunner
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+
+      - name: Download container images
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: container_images_nvmeof
+
+      - name: Run nvmeof suite on teuthology
+        env:
+          TAG: ${{ inputs.tag }}
+          CEPH_BRANCH: ${{ inputs.ceph_branch }}
+          CEPH_SHA: ${{ inputs.ceph_sha }}
+          CEPH_STABLE_BRANCHES: "main tentacle umbrella"
+          # TODO: switch to https://github.com/ceph/ceph.git main
+          SUITE_REPO: https://github.com/vallariag/ceph.git
+          SUITE_BRANCH: qa-nvmeof-singleton-build
+          # TODO: switch to "single" later
+          SUITE_FILTER: initiator
+          SUITE_LIMIT: 1
+          PRIORITY: 50
+        run: ./tests/teuthology/runTeuthology.sh "$TAG" "$CEPH_BRANCH" "$CEPH_SHA" "$PWD"
+
+      - name: Clean up workspace
+        if: always()
+        run: find "$GITHUB_WORKSPACE" -mindepth 1 -delete
